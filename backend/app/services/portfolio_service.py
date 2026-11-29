@@ -361,6 +361,31 @@ _DASHBOARD_TTL_SEC = 30.0
 _PERF_TTL_SEC = 60.0
 
 
+def _project_upcoming_ex_div_date(
+    ex_div_raw: Optional[str],
+    region: Optional[str],
+    today_dt: Optional[date] = None,
+) -> Optional[str]:
+    """Ensure a known recent ex-dividend date rolls forward to the next upcoming date if it is in the past."""
+    if not isinstance(ex_div_raw, str) or len(ex_div_raw) < 10:
+        return None
+    ref = today_dt or date.today()
+    try:
+        dt_val = date.fromisoformat(ex_div_raw[:10])
+    except ValueError:
+        return None
+    if dt_val >= ref:
+        return dt_val.isoformat()
+    age_days = (ref - dt_val).days
+    if age_days > 400:
+        return None
+    cadence = 91 if (region or "US").upper() == "US" else 365
+    projected = dt_val
+    while projected < ref:
+        projected += timedelta(days=cadence)
+    return projected.isoformat()
+
+
 class PortfolioService:
     def __init__(self) -> None:
         self._resp_lock = threading.RLock()
@@ -2057,12 +2082,14 @@ class PortfolioService:
                     }
                 )
 
-            ex_div_raw = quote.get("ex_dividend_date")
-            if isinstance(ex_div_raw, str) and len(ex_div_raw) >= 10:
+            ex_div_upcoming = _project_upcoming_ex_div_date(
+                quote.get("ex_dividend_date"), quote.get("region"), today_dt=today_dt
+            )
+            if ex_div_upcoming:
                 try:
-                    ex_div_dt = date.fromisoformat(ex_div_raw[:10])
+                    ex_div_dt = date.fromisoformat(ex_div_upcoming)
                     days_div = (ex_div_dt - today_dt).days
-                    if 0 <= days_div <= 180:
+                    if 0 <= days_div <= 365:
                         raw_dy = safe_float(quote.get("dividend_yield"))
                         dy_pct: Optional[float] = None
                         if raw_dy is not None and raw_dy > 0:
@@ -2078,7 +2105,7 @@ class PortfolioService:
                                 "name": name,
                                 "logo_url": quote.get("logo_url"),
                                 "event_type": "ex_dividend",
-                                "event_date": ex_div_raw[:10],
+                                "event_date": ex_div_upcoming,
                                 "days_until": days_div,
                                 "in_portfolio": in_port,
                                 "in_watchlist": in_wl,

@@ -70,10 +70,13 @@ export function AppPrefetcher() {
         // ignore storage quota errors
       }
 
-      // Wave 2: secondary charts & defaults in parallel
+      // Wave 2: secondary charts (1Y + MAX) & defaults in parallel
       const hasPositions =
         portRes.status === "fulfilled" && (portRes.value?.positions?.length ?? 0) > 0;
       await Promise.allSettled([
+        hasPositions
+          ? getPortfolioPerformance("1Y", "^GSPC", displayCurrency, "real", false)
+          : Promise.resolve(null),
         hasPositions
           ? getPortfolioPerformance("MAX", "^GSPC", displayCurrency, "real", false)
           : Promise.resolve(null),

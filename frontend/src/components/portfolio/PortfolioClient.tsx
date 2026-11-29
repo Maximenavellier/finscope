@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Briefcase, Plus, RefreshCw, Star, TrendingUp } from "lucide-react";
+import { Briefcase, Calendar, Coins, Plus, RefreshCw, Star, TrendingUp } from "lucide-react";
 import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
 import { ClosedSalesSection } from "@/components/portfolio/ClosedSalesSection";
 import { DcaAssistantCard } from "@/components/portfolio/DcaAssistantCard";
@@ -25,20 +25,29 @@ import {
   deletePortfolioPosition,
   deletePortfolioSale,
   deleteWatchlistItem,
+  getOpportunityRadar,
   getPortfolio,
   getPortfolioPerformance,
   getWatchlist,
+  peekPortfolioPerformanceCache,
+  prefetchStockOverview,
   savePortfolioCash,
 } from "@/lib/api";
+import { formatDateFR } from "@/lib/formatters";
 import type {
+  OpportunityRadarResponse,
   PortfolioDashboardResponse,
   PortfolioPerformanceResponse,
   PortfolioPositionItem,
   PortfolioSaleItem,
+  RadarCalendarEvent,
   WatchlistItemEnriched,
   WatchlistResponse,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+let savedPeriodicMode: "real" | "backtest" = "real";
+const RADAR_SNAPSHOT_KEY = "finscope_radar_snapshot_v1";
 
 export function PortfolioClient() {
   const [portfolio, setPortfolio] = useState<PortfolioDashboardResponse | null>(null);
@@ -60,7 +69,7 @@ export function PortfolioClient() {
   const handledMaxForceSeqRef = useRef(0);
   const [exportNotice, setExportNotice] = useState<{ msg: string; isError: boolean } | null>(null);
   const { displayCurrency, syncEurUsdRate } = useDisplayCurrency();
-  const [periodicMode, setPeriodicMode] = useState<"real" | "backtest">("real");
+  const [periodicMode, setPeriodicMode] = useState<"real" | "backtest">(savedPeriodicMode);
   const [targetAnnualPct, setTargetAnnualPct] = useState<number>(() => {
     if (typeof window !== "undefined") {
       const saved = Number(window.localStorage.getItem("finscope_target_annual_pct"));
@@ -68,8 +77,29 @@ export function PortfolioClient() {
     }
     return 8;
   });
-  const [maxPerf, setMaxPerf] = useState<PortfolioPerformanceResponse | null>(null);
+  const [maxPerf, setMaxPerf] = useState<PortfolioPerformanceResponse | null>(() =>
+    peekPortfolioPerformanceCache("MAX", "^GSPC", displayCurrency, savedPeriodicMode)
+  );
   const [maxPerfLoading, setMaxPerfLoading] = useState(false);
+  const [upcomingEvents, setUpcomingEvents] = useState<RadarCalendarEvent[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem(RADAR_SNAPSHOT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as OpportunityRadarResponse;
+        if (parsed && Array.isArray(parsed.upcoming_events)) {
+          return parsed.upcoming_events;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  useEffect(() => {
+    savedPeriodicMode = periodicMode;
+  }, [periodicMode]);
 
   const [wlModalOpen, setWlModalOpen] = useState(false);
   const [editingWatchlist, setEditingWatchlist] = useState<WatchlistItemEnriched | null>(null);
@@ -115,7 +145,16 @@ export function PortfolioClient() {
           .catch(() => {
             // watchlist fetch failure should not block portfolio view
           });
-        await Promise.all([portfolioPromise, watchlistPromise]);
+        const radarPromise = getOpportunityRadar(forceRefresh)
+          .then((rRes) => {
+            if (rRes?.upcoming_events) {
+              setUpcomingEvents(rRes.upcoming_events);
+            }
+          })
+          .catch(() => {
+            // radar events failure should not block portfolio view
+          });
+        await Promise.all([portfolioPromise, watchlistPromise, radarPromise]);
       } catch (err) {
         setLoadError(
           err instanceof Error
@@ -161,6 +200,14 @@ export function PortfolioClient() {
     const shouldForce = perfForceSeq > handledMaxForceSeqRef.current;
     if (shouldForce) {
       handledMaxForceSeqRef.current = perfForceSeq;
+    }
+    if (!shouldForce) {
+      const cached = peekPortfolioPerformanceCache("MAX", "^GSPC", displayCurrency, periodicMode);
+      if (cached) {
+        setMaxPerf(cached);
+        setMaxPerfLoading(false);
+        return;
+      }
     }
     let cancelled = false;
     setMaxPerfLoading(true);
@@ -376,6 +423,56 @@ export function PortfolioClient() {
             targetAnnualPct={targetAnnualPct}
             onTargetAnnualPctChange={handleTargetChange}
           />
+
+          {(() => {
+            const heldEvents = upcomingEvents.filter((ev) => ev.in_portfolio);
+            const stripEvents = (heldEvents.length > 0 ? heldEvents : upcomingEvents).slice(0, 4);
+            if (stripEvents.length === 0) return null;
+            return (
+              <div className="rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex shrink-0 items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    <Calendar className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    <span>Prochaines dates à surveiller</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {stripEvents.map((ev) => {
+                      const isDiv = ev.event_type === "ex_dividend";
+                      const urgent = ev.days_until <= 10;
+                      return (
+                        <Link
+                          key={`strip-${ev.event_type}-${ev.ticker}-${ev.event_date}`}
+                          href={`/stock/${encodeURIComponent(ev.ticker)}`}
+                          onMouseEnter={() => prefetchStockOverview(ev.ticker)}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs transition-colors hover:shadow-xs",
+                            isDiv
+                              ? "border-emerald-200 bg-emerald-50/70 text-emerald-900 hover:border-emerald-400 dark:border-emerald-900/70 dark:bg-emerald-950/35 dark:text-emerald-200"
+                              : urgent
+                                ? "border-amber-200 bg-amber-50/80 text-amber-900 hover:border-amber-400 dark:border-amber-900/70 dark:bg-amber-950/35 dark:text-amber-200"
+                                : "border-blue-200 bg-blue-50/60 text-blue-900 hover:border-blue-400 dark:border-blue-900/70 dark:bg-blue-950/35 dark:text-blue-200"
+                          )}
+                        >
+                          {isDiv ? (
+                            <Coins className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <Calendar className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                          )}
+                          <span className="font-bold">{ev.ticker}</span>
+                          <span className="text-[11px] opacity-80">
+                            {isDiv ? "Div." : "Rés."} · {formatDateFR(ev.event_date)}
+                          </span>
+                          <Badge variant={isDiv ? "emerald" : urgent ? "amber" : "default"}>
+                            {ev.days_until === 0 ? "Auj." : `J-${ev.days_until}`}
+                          </Badge>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           <PositionsTable
             positions={portfolio.positions}

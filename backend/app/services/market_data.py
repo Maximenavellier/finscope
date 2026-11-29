@@ -1021,6 +1021,65 @@ class MarketDataService:
         }
 
     @staticmethod
+    def _extract_next_ex_dividend_date(
+        sym: str,
+        tk: Any,
+        info: dict[str, Any],
+        asset_type: str,
+        region: str,
+        dividend_rate: Optional[float],
+    ) -> Optional[str]:
+        """Return upcoming ex-dividend date (YYYY-MM-DD), checking calendar, info, and dividend history."""
+        today_dt = date.today()
+        candidates: list[date] = []
+
+        # 1. Check tk.calendar ("Ex-Dividend Date")
+        try:
+            cal = getattr(tk, "calendar", None)
+            if isinstance(cal, dict):
+                raw_cal = cal.get("Ex-Dividend Date")
+                if raw_cal is not None:
+                    if isinstance(raw_cal, (list, tuple)) and raw_cal:
+                        raw_cal = raw_cal[0]
+                    if isinstance(raw_cal, datetime):
+                        candidates.append(raw_cal.date())
+                    elif isinstance(raw_cal, date):
+                        candidates.append(raw_cal)
+                    elif isinstance(raw_cal, str) and len(raw_cal) >= 10:
+                        candidates.append(date.fromisoformat(raw_cal[:10]))
+        except Exception:
+            pass
+
+        # 2. Check info.exDividendDate (Unix timestamp)
+        ex_div_raw = safe_int(info.get("exDividendDate"))
+        last_known: Optional[date] = None
+        if ex_div_raw is not None and ex_div_raw > 0:
+            try:
+                dt_val = (datetime(1970, 1, 1) + timedelta(seconds=ex_div_raw)).date()
+                candidates.append(dt_val)
+                last_known = dt_val
+            except Exception:
+                pass
+
+        future = [d for d in candidates if d >= today_dt]
+        if future:
+            return min(future).isoformat()
+
+        # 3. Fallback: latest ex-div date from tk.dividends if none in calendar/info
+        if last_known is None:
+            try:
+                divs = getattr(tk, "dividends", None)
+                if divs is not None and hasattr(divs, "empty") and not divs.empty:
+                    idx_dates = [ts.date() if hasattr(ts, "date") else date.fromisoformat(str(ts)[:10]) for ts in divs.index]
+                    idx_dates.sort()
+                    if idx_dates:
+                        last_known = idx_dates[-1]
+            except Exception:
+                pass
+
+        return last_known.isoformat() if last_known else None
+
+    @staticmethod
     def _compute_days_until_earnings(next_earnings_date: Optional[str]) -> Optional[int]:
         if not next_earnings_date:
             return None
@@ -1562,15 +1621,9 @@ class MarketDataService:
             dividend_rate = safe_float(info.get("dividendRate")) or safe_float(
                 info.get("trailingAnnualDividendRate")
             )
-            ex_dividend_date: Optional[str] = None
-            ex_div_raw = safe_int(info.get("exDividendDate"))
-            if ex_div_raw is not None and ex_div_raw > 0:
-                try:
-                    ex_dividend_date = (
-                        datetime(1970, 1, 1) + timedelta(seconds=ex_div_raw)
-                    ).strftime("%Y-%m-%d")
-                except Exception:
-                    ex_dividend_date = None
+            ex_dividend_date = self._extract_next_ex_dividend_date(
+                sym, tk, info, asset_type, region, dividend_rate
+            )
             next_earnings_date = self._extract_next_earnings_date(sym, tk, info, asset_type)
             days_until_earnings = self._compute_days_until_earnings(next_earnings_date)
             fx_to_eur_rate, price_eur = self._compute_eur_estimate_fields(db, currency, price)

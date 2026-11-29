@@ -7,7 +7,7 @@ import { useTheme } from "next-themes";
 import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
 import { ExpandableChartCard } from "@/components/stock/ExpandableChartCard";
 import { Badge } from "@/components/ui/badge";
-import { getPortfolioPerformance, searchAssets } from "@/lib/api";
+import { getPortfolioPerformance, peekPortfolioPerformanceCache, searchAssets } from "@/lib/api";
 import { formatDateFR, formatPercent, formatPrice, isValidNumber } from "@/lib/formatters";
 import type { PortfolioPerformanceResponse, SearchAssetItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -35,6 +35,18 @@ interface PortfolioPerformanceCardProps {
   forceRefreshSeq?: number;
 }
 
+const savedPerfUiState: {
+  period: string;
+  benchmark: string;
+  scaleMode: "base100" | "pct" | "value";
+  calcMode: "real" | "backtest";
+} = {
+  period: "1Y",
+  benchmark: "^GSPC",
+  scaleMode: "base100",
+  calcMode: "real",
+};
+
 export function PortfolioPerformanceCard({
   positionsCount,
   refreshSignal = 0,
@@ -44,15 +56,31 @@ export function PortfolioPerformanceCard({
   const isDark = resolvedTheme === "dark";
   const { displayCurrency } = useDisplayCurrency();
 
-  const [period, setPeriod] = useState("1Y");
-  const [benchmark, setBenchmark] = useState("^GSPC");
+  const [period, setPeriod] = useState(savedPerfUiState.period);
+  const [benchmark, setBenchmark] = useState(savedPerfUiState.benchmark);
   const [customQuery, setCustomQuery] = useState("");
   const [suggestions, setSuggestions] = useState<SearchAssetItem[]>([]);
-  const [scaleMode, setScaleMode] = useState<"base100" | "pct" | "value">("base100");
-  const [calcMode, setCalcMode] = useState<"real" | "backtest">("real");
-  const [data, setData] = useState<PortfolioPerformanceResponse | null>(null);
+  const [scaleMode, setScaleMode] = useState<"base100" | "pct" | "value">(savedPerfUiState.scaleMode);
+  const [calcMode, setCalcMode] = useState<"real" | "backtest">(savedPerfUiState.calcMode);
+  const [data, setData] = useState<PortfolioPerformanceResponse | null>(() =>
+    positionsCount > 0
+      ? peekPortfolioPerformanceCache(
+          savedPerfUiState.period,
+          savedPerfUiState.benchmark,
+          displayCurrency,
+          savedPerfUiState.calcMode
+        )
+      : null
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    savedPerfUiState.period = period;
+    savedPerfUiState.benchmark = benchmark;
+    savedPerfUiState.scaleMode = scaleMode;
+    savedPerfUiState.calcMode = calcMode;
+  }, [period, benchmark, scaleMode, calcMode]);
 
   const loadPerf = useCallback(
     async (
@@ -65,6 +93,20 @@ export function PortfolioPerformanceCard({
         setData(null);
         setError(null);
         return;
+      }
+      if (!forceRefresh) {
+        const cached = peekPortfolioPerformanceCache(
+          nextPeriod,
+          nextBench,
+          displayCurrency,
+          nextMode
+        );
+        if (cached) {
+          setData(cached);
+          setLoading(false);
+          setError(null);
+          return;
+        }
       }
       setLoading(true);
       setError(null);

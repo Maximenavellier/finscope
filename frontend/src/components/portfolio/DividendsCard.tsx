@@ -19,15 +19,24 @@ export function DividendsCard({ dividends }: DividendsCardProps) {
 
   const hasData = Boolean(dividends && dividends.payers_count > 0);
   const todayIso = new Date().toISOString().slice(0, 10);
+  const todayMs = new Date(`${todayIso}T00:00:00Z`).getTime();
   const upcomingExDivs = (dividends?.items || [])
-    .filter((it) => Boolean(it.ex_dividend_date && it.ex_dividend_date >= todayIso))
+    .filter((it) => Boolean(it.ex_dividend_date))
     .map((it) => {
-      const diffMs =
-        new Date(`${it.ex_dividend_date}T00:00:00Z`).getTime() -
-        new Date(`${todayIso}T00:00:00Z`).getTime();
-      const daysUntil = Math.max(0, Math.round(diffMs / 86_400_000));
-      return { ...it, daysUntil };
+      let dtMs = new Date(`${it.ex_dividend_date}T00:00:00Z`).getTime();
+      let isProjected = false;
+      if (dtMs < todayMs && todayMs - dtMs <= 400 * 86_400_000) {
+        const cadenceDays = it.ticker.includes(".") ? 365 : 91;
+        while (dtMs < todayMs) {
+          dtMs += cadenceDays * 86_400_000;
+        }
+        isProjected = true;
+      }
+      const daysUntil = Math.round((dtMs - todayMs) / 86_400_000);
+      const nextDateIso = new Date(dtMs).toISOString().slice(0, 10);
+      return { ...it, nextDateIso, daysUntil, isProjected };
     })
+    .filter((it) => it.daysUntil >= 0 && it.daysUntil <= 365)
     .sort((a, b) => a.daysUntil - b.daysUntil)
     .slice(0, 5);
 
@@ -111,7 +120,8 @@ export function DividendsCard({ dividends }: DividendsCardProps) {
                     >
                       <span className="font-bold text-slate-900 dark:text-white">{ev.ticker}</span>
                       <span className="text-slate-500 dark:text-slate-400">
-                        {formatDateFR(ev.ex_dividend_date!)}
+                        {ev.isProjected ? "~" : ""}
+                        {formatDateFR(ev.nextDateIso)}
                       </span>
                       <Badge variant="emerald">
                         {ev.daysUntil === 0 ? "Auj." : `J-${ev.daysUntil}`}

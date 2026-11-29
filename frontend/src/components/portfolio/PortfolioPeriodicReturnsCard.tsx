@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
 import { useTheme } from "next-themes";
 import { ExpandableChartCard } from "@/components/stock/ExpandableChartCard";
@@ -18,6 +18,8 @@ interface PortfolioPeriodicReturnsCardProps {
   onTargetAnnualPctChange: (pct: number) => void;
 }
 
+let savedGranularity: "quarterly" | "annual" = "quarterly";
+
 export function PortfolioPeriodicReturnsCard({
   data,
   loading,
@@ -28,7 +30,11 @@ export function PortfolioPeriodicReturnsCard({
 }: PortfolioPeriodicReturnsCardProps) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
-  const [granularity, setGranularity] = useState<"quarterly" | "annual">("quarterly");
+  const [granularity, setGranularity] = useState<"quarterly" | "annual">(savedGranularity);
+
+  useEffect(() => {
+    savedGranularity = granularity;
+  }, [granularity]);
 
   const items: PeriodicReturnItem[] = useMemo(() => {
     if (!data) return [];

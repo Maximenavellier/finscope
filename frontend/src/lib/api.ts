@@ -108,7 +108,7 @@ async function sleep(ms: number) {
 const memoryGetCache = new Map<string, { data: unknown; ts: number }>();
 const inFlightGets = new Map<string, Promise<unknown>>();
 const SS_PREFIX = "finscope_ss_";
-const SS_TTL_MS = 120_000;
+const SS_TTL_MS = 600_000;
 
 export function clearApiCache(prefix?: string) {
   if (!prefix) {
@@ -152,6 +152,7 @@ function isSessionPersistedPath(path: string): boolean {
     clean === "/api/screener" ||
     clean === "/api/portfolio/radar" ||
     clean === "/api/portfolio" ||
+    clean === "/api/portfolio/performance" ||
     clean === "/api/watchlist" ||
     /^\/api\/stocks\/[^/]+\/overview$/.test(clean)
   );
@@ -210,6 +211,9 @@ function resolveGetCacheTtl(path: string): number {
     path.startsWith("/api/portfolio/backup")
   ) {
     return 0;
+  }
+  if (path.startsWith("/api/portfolio/performance")) {
+    return 600_000;
   }
   if (
     path.startsWith("/api/portfolio") ||
@@ -803,6 +807,31 @@ export async function restorePortfolioBackup(
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export function peekPortfolioPerformanceCache(
+  period = "1Y",
+  benchmark = "^GSPC",
+  currency = "EUR",
+  mode: "real" | "backtest" = "real"
+): PortfolioPerformanceResponse | null {
+  const qs = new URLSearchParams();
+  qs.set("period", period);
+  qs.set("benchmark", benchmark);
+  qs.set("currency", currency);
+  qs.set("mode", mode);
+  qs.set("force", "false");
+  const path = `/api/portfolio/performance?${qs.toString()}`;
+  const mem = memoryGetCache.get(path);
+  if (mem && Date.now() - mem.ts < 600_000) {
+    return mem.data as PortfolioPerformanceResponse;
+  }
+  const ss = readSessionCache<PortfolioPerformanceResponse>(path);
+  if (ss) {
+    memoryGetCache.set(path, { data: ss, ts: Date.now() });
+    return ss;
+  }
+  return null;
 }
 
 const prefetchedTickers = new Set<string>();

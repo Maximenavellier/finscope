@@ -131,3 +131,24 @@ def test_opportunity_radar_includes_unified_earnings_and_ex_dividend_events(clie
     assert events[1]["event_type"] == "earnings"
     assert events[1]["event_date"] == earn_date
 
+
+def test_past_ex_dividend_date_projects_forward_to_upcoming_date():
+    from datetime import date, timedelta
+
+    from app.services.portfolio_service import _project_upcoming_ex_div_date
+
+    today = date(2026, 11, 29)
+    past_us = (today - timedelta(days=45)).isoformat()
+    projected_us = _project_upcoming_ex_div_date(past_us, "US", today_dt=today)
+    assert projected_us is not None
+    assert date.fromisoformat(projected_us) == today - timedelta(days=45) + timedelta(days=91)
+
+    past_eu = (today - timedelta(days=100)).isoformat()
+    projected_eu = _project_upcoming_ex_div_date(past_eu, "EU", today_dt=today)
+    assert projected_eu is not None
+    assert date.fromisoformat(projected_eu) == today - timedelta(days=100) + timedelta(days=365)
+
+    too_old = (today - timedelta(days=500)).isoformat()
+    assert _project_upcoming_ex_div_date(too_old, "US", today_dt=today) is None
+
+
