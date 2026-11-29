@@ -150,6 +150,8 @@ def _fetch_single_peer_snapshot(
             quote = market_data_service.get_quote_and_info(db, peer_ticker, refresh=refresh)
             if quote.get("asset_type") == "ETF":
                 return None
+            if quote.get("price") is None and quote.get("market_cap") is None:
+                return None
             fundamentals = market_data_service.get_fundamentals(db, peer_ticker, refresh=refresh)
             scores = score_equity(quote, fundamentals)
             persist_asset_scores(db, quote["ticker"], scores)

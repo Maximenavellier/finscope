@@ -122,6 +122,9 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
       onClick={() => onOpenChange(false)}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Rechercher un titre"
         className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
@@ -195,7 +198,7 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                          {item.ticker.slice(0, 4)}
+                          {item.ticker.replace(/\..*$/, "").slice(0, 4)}
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">

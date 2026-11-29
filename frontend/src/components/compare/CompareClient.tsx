@@ -59,6 +59,7 @@ export function CompareClient() {
 
   const reqIdA = useRef(0);
   const reqIdB = useRef(0);
+  const priceEffectMountedRef = useRef(false);
 
   const syncUrl = useCallback(
     (nextA: string, nextB: string) => {
@@ -134,8 +135,12 @@ export function CompareClient() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tickerB]);
 
-  // Only refresh price curves when displayCurrency or pricePeriod changes
+  // Only refresh price curves when displayCurrency or pricePeriod changes after initial mount
   useEffect(() => {
+    if (!priceEffectMountedRef.current) {
+      priceEffectMountedRef.current = true;
+      return;
+    }
     const updatePricesOnly = async (
       sym: string,
       side: "A" | "B"

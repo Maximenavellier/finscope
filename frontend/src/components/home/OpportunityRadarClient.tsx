@@ -8,6 +8,7 @@ import {
   ArrowRight,
   Briefcase,
   Calendar,
+  Coins,
   Filter,
   Radar,
   RefreshCw,
@@ -16,14 +17,15 @@ import {
   Sparkles,
   TrendingUp,
 } from "lucide-react";
+import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
 import { InfoTooltip } from "@/components/stock/InfoTooltip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getOpportunityRadar } from "@/lib/api";
+import { getOpportunityRadar, prefetchStockOverview } from "@/lib/api";
 import { formatDateFR, formatPercent, formatPrice, isValidNumber } from "@/lib/formatters";
-import type { OpportunityRadarResponse, RadarItem } from "@/lib/types";
+import type { OpportunityRadarResponse, RadarCalendarEvent, RadarItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const FEATURED_TICKERS = [
@@ -45,23 +47,64 @@ function signalBadgeVariant(tone: string): "emerald" | "amber" | "coral" | "seco
   return "secondary";
 }
 
+function RadarLogo({
+  logoUrl,
+  ticker,
+  name,
+}: {
+  logoUrl?: string | null;
+  ticker: string;
+  name: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+      {logoUrl && !failed ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={logoUrl}
+          alt={name}
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="h-6 w-6 object-contain"
+        />
+      ) : (
+        <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+          {ticker.replace(/\..*$/, "").slice(0, 4)}
+        </span>
+      )}
+    </div>
+  );
+}
+
+const RADAR_SNAPSHOT_KEY = "finscope_radar_snapshot_v1";
+
 export function OpportunityRadarClient() {
+  const { displayCurrency, convertAmount, formatDisplayPrice } = useDisplayCurrency();
   const [radar, setRadar] = useState<OpportunityRadarResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [filter, setFilter] = useState<RadarFilter>("all");
+  const [calendarFilter, setCalendarFilter] = useState<"all" | "earnings" | "ex_dividend">("all");
   const [sortBy, setSortBy] = useState<SortField>("attractiveness");
   const [sortAsc, setSortAsc] = useState(false);
 
-  const loadRadar = useCallback(async (forceRefresh = false) => {
+  const loadRadar = useCallback(async (forceRefresh = false, background = false) => {
     if (forceRefresh) setRefreshing(true);
-    else setLoading(true);
+    else if (!background) setLoading(true);
     setError(null);
     try {
       const res = await getOpportunityRadar(forceRefresh);
       setRadar(res);
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(RADAR_SNAPSHOT_KEY, JSON.stringify(res));
+        } catch {
+          // ignore storage quota errors
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Impossible de charger le Radar.");
     } finally {
@@ -71,7 +114,23 @@ export function OpportunityRadarClient() {
   }, []);
 
   useEffect(() => {
-    loadRadar(false);
+    let hasSnap = false;
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem(RADAR_SNAPSHOT_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as OpportunityRadarResponse;
+          if (parsed && Array.isArray(parsed.items)) {
+            setRadar(parsed);
+            setLoading(false);
+            hasSnap = true;
+          }
+        }
+      } catch {
+        // ignore corrupted snapshot
+      }
+    }
+    loadRadar(false, hasSnap);
   }, [loadRadar]);
 
   const openSearch = () => {
@@ -252,7 +311,157 @@ export function OpportunityRadarClient() {
               </div>
             </CardHeader>
 
-            <div className="overflow-x-auto">
+            {/* Mobile Sort Bar */}
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900/60 md:hidden">
+              <label htmlFor="radar-mobile-sort" className="font-semibold text-slate-500 dark:text-slate-400">
+                Trier par
+              </label>
+              <div className="flex items-center gap-1.5">
+                <select
+                  id="radar-mobile-sort"
+                  value={sortBy}
+                  onChange={(e) => {
+                    const next = e.target.value as SortField;
+                    setSortBy(next);
+                    setSortAsc(next === "ticker" || next === "earnings" || next === "fv_gap" || next === "high_52w");
+                  }}
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                >
+                  <option value="attractiveness">Attractivité</option>
+                  <option value="score">Note /100</option>
+                  <option value="fv_gap">Écart Prix Juste</option>
+                  <option value="high_52w">vs Haut 52S</option>
+                  <option value="earnings">Prochains Earnings</option>
+                  <option value="ticker">Ticker (A-Z)</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setSortAsc((p) => !p)}
+                  title="Inverser l'ordre de tri"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
+                >
+                  <ArrowDownUp className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Mobile Cards View */}
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 md:hidden">
+              {filteredItems.map((item: RadarItem) => {
+                const urgentEarnings =
+                  item.days_until_earnings !== null &&
+                  item.days_until_earnings !== undefined &&
+                  item.days_until_earnings <= 10;
+                const fvGap = item.price_vs_fair_value_pct;
+                return (
+                  <Link
+                    key={item.ticker}
+                    href={`/stock/${encodeURIComponent(item.ticker)}`}
+                    onMouseEnter={() => prefetchStockOverview(item.ticker)}
+                    className="block p-4 transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <RadarLogo logoUrl={item.logo_url} ticker={item.ticker} name={item.name} />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-bold text-slate-900 dark:text-white">
+                              {item.ticker}
+                            </span>
+                            {item.red_flags_count > 0 && (
+                              <AlertTriangle className="h-3.5 w-3.5 text-rose-500" />
+                            )}
+                            {item.in_portfolio && <Badge variant="default">Portefeuille</Badge>}
+                            {item.in_watchlist && <Badge variant="secondary">Watchlist</Badge>}
+                          </div>
+                          <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                            {item.name}
+                          </p>
+                        </div>
+                      </div>
+                      <Badge variant={signalBadgeVariant(item.signal_tone)} className="shrink-0">
+                        {item.signal_label}
+                      </Badge>
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-slate-50/80 p-2.5 text-xs tabular-nums dark:bg-slate-800/50">
+                      <div>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">Note /100</p>
+                        <p
+                          className={cn(
+                            "font-bold",
+                            isValidNumber(item.score_global)
+                              ? item.score_global >= 70
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : item.score_global >= 50
+                                  ? "text-amber-600 dark:text-amber-400"
+                                  : "text-rose-600 dark:text-rose-400"
+                              : "text-slate-400"
+                          )}
+                        >
+                          {isValidNumber(item.score_global) ? `${item.score_global.toFixed(0)}/100` : "—"}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">Prix Juste</p>
+                        {item.asset_type === "ETF" ? (
+                          <p className="text-slate-400">N/A</p>
+                        ) : isValidNumber(fvGap) ? (
+                          <>
+                            <p
+                              className={cn(
+                                "font-bold",
+                                fvGap <= -10
+                                  ? "text-emerald-600 dark:text-emerald-400"
+                                  : fvGap <= 10
+                                    ? "text-amber-600 dark:text-amber-400"
+                                    : "text-rose-600 dark:text-rose-400"
+                              )}
+                            >
+                              {formatPercent(fvGap, { signed: true, decimals: 1 })}
+                            </p>
+                            {isValidNumber(item.fair_value) && (
+                              <p className="text-[10px] text-slate-400">
+                                FV {formatDisplayPrice(item.fair_value, item.currency)}
+                              </p>
+                            )}
+                          </>
+                        ) : (
+                          <p className="text-slate-400">—</p>
+                        )}
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">vs Haut 52S</p>
+                        <p
+                          className={cn(
+                            "font-semibold",
+                            isValidNumber(item.distance_52w_high_pct) && item.distance_52w_high_pct <= -15
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-slate-700 dark:text-slate-300"
+                          )}
+                        >
+                          {isValidNumber(item.distance_52w_high_pct)
+                            ? formatPercent(item.distance_52w_high_pct, { signed: true, decimals: 1 })
+                            : "—"}
+                        </p>
+                        {item.next_earnings_date && (
+                          <p
+                            className={cn(
+                              "mt-0.5 text-[10px]",
+                              urgentEarnings ? "font-semibold text-amber-600 dark:text-amber-400" : "text-slate-400"
+                            )}
+                          >
+                            Res. {formatDateFR(item.next_earnings_date)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
                   <tr>
@@ -330,22 +539,10 @@ export function OpportunityRadarClient() {
                         <td className="px-4 py-3">
                           <Link
                             href={`/stock/${encodeURIComponent(item.ticker)}`}
+                            onMouseEnter={() => prefetchStockOverview(item.ticker)}
                             className="flex items-center gap-2.5 group"
                           >
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
-                              {item.logo_url ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={item.logo_url}
-                                  alt={item.name}
-                                  className="h-6 w-6 object-contain"
-                                />
-                              ) : (
-                                <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                                  {item.ticker.slice(0, 4)}
-                                </span>
-                              )}
-                            </div>
+                            <RadarLogo logoUrl={item.logo_url} ticker={item.ticker} name={item.name} />
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <span className="font-bold text-slate-900 group-hover:text-blue-600 dark:text-white dark:group-hover:text-blue-400">
@@ -412,7 +609,7 @@ export function OpportunityRadarClient() {
                               </span>
                               {isValidNumber(item.fair_value) && (
                                 <p className="text-[10px] text-slate-400">
-                                  FV {formatPrice(item.fair_value, item.currency)}
+                                  FV {formatDisplayPrice(item.fair_value, item.currency)}
                                 </p>
                               )}
                             </div>
@@ -482,59 +679,125 @@ export function OpportunityRadarClient() {
             </div>
           </Card>
 
-          {/* Right: Chronological Upcoming Earnings Widget */}
+          {/* Right: Unified Chronological Calendar (Earnings + Ex-Dividends) */}
           <div className="space-y-4">
             <Card>
-              <CardHeader className="pb-3">
+              <CardHeader className="space-y-2.5 pb-3">
                 <CardTitle className="flex items-center gap-2 text-sm">
                   <Calendar className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                  <span>Prochains résultats à venir</span>
+                  <span>Calendrier (Résultats &amp; Dividendes)</span>
                 </CardTitle>
+                <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                  {(
+                    [
+                      { id: "all", label: "Tous" },
+                      { id: "earnings", label: "Résultats" },
+                      { id: "ex_dividend", label: "Dividendes" },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setCalendarFilter(tab.id)}
+                      className={cn(
+                        "flex-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer",
+                        calendarFilter === tab.id
+                          ? "bg-white text-blue-600 shadow-xs dark:bg-slate-900 dark:text-blue-400"
+                          : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
               </CardHeader>
               <CardContent className="space-y-2.5">
-                {radar.upcoming_earnings.length === 0 ? (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Aucune date de résultats confirmée à venir pour vos actions suivies.
-                  </p>
-                ) : (
-                  radar.upcoming_earnings.slice(0, 8).map((ev) => {
-                    const urgent = ev.days_until_earnings <= 10;
+                {(() => {
+                  const unifiedEvents: RadarCalendarEvent[] =
+                    radar.upcoming_events && radar.upcoming_events.length > 0
+                      ? radar.upcoming_events
+                      : radar.upcoming_earnings.map((e) => ({
+                          ticker: e.ticker,
+                          name: e.name,
+                          logo_url: e.logo_url,
+                          event_type: "earnings" as const,
+                          event_date: e.next_earnings_date,
+                          days_until: e.days_until_earnings,
+                          in_portfolio: e.in_portfolio,
+                          in_watchlist: e.in_watchlist,
+                          score_global: e.score_global,
+                        }));
+                  const visibleEvents = unifiedEvents
+                    .filter((ev) => calendarFilter === "all" || ev.event_type === calendarFilter)
+                    .slice(0, 10);
+
+                  if (visibleEvents.length === 0) {
+                    return (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {calendarFilter === "ex_dividend"
+                          ? "Aucun détachement de dividende confirmé à venir pour vos titres suivis."
+                          : "Aucun événement confirmé à venir pour vos actions suivies."}
+                      </p>
+                    );
+                  }
+
+                  return visibleEvents.map((ev) => {
+                    const isDiv = ev.event_type === "ex_dividend";
+                    const urgent = ev.days_until <= 10;
+                    const estNet =
+                      isDiv && isValidNumber(ev.estimated_annual_net_eur)
+                        ? convertAmount(ev.estimated_annual_net_eur, "EUR", displayCurrency) ??
+                          ev.estimated_annual_net_eur
+                        : null;
                     return (
                       <Link
-                        key={`${ev.ticker}-${ev.next_earnings_date}`}
+                        key={`${ev.event_type}-${ev.ticker}-${ev.event_date}`}
                         href={`/stock/${encodeURIComponent(ev.ticker)}`}
+                        onMouseEnter={() => prefetchStockOverview(ev.ticker)}
                         className={cn(
                           "flex items-center justify-between rounded-xl border p-2.5 transition-colors hover:border-blue-300 dark:hover:border-blue-700",
-                          urgent
-                            ? "border-amber-200 bg-amber-50/70 dark:border-amber-800/70 dark:bg-amber-950/30"
-                            : "border-slate-100 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-800/40"
+                          isDiv
+                            ? "border-emerald-200/80 bg-emerald-50/50 dark:border-emerald-900/60 dark:bg-emerald-950/25"
+                            : urgent
+                              ? "border-amber-200 bg-amber-50/70 dark:border-amber-800/70 dark:bg-amber-950/30"
+                              : "border-slate-100 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-800/40"
                         )}
                       >
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {isDiv ? (
+                              <Coins className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            ) : (
+                              <Calendar className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                            )}
                             <span className="text-xs font-bold text-slate-900 dark:text-white">
                               {ev.ticker}
                             </span>
-                            {urgent && <Badge variant="amber">J-{ev.days_until_earnings}</Badge>}
+                            <Badge variant={isDiv ? "emerald" : urgent ? "amber" : "outline"}>
+                              {isDiv ? "Ex-Div" : urgent ? `J-${ev.days_until}` : "Résultats"}
+                            </Badge>
                           </div>
                           <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
                             {ev.name}
                           </p>
+                          {isDiv && estNet !== null && (
+                            <p className="mt-0.5 text-[10px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                              ~{formatPrice(estNet, displayCurrency)} net/an
+                            </p>
+                          )}
                         </div>
-                        <div className="text-right shrink-0 pl-2">
+                        <div className="shrink-0 pl-2 text-right">
                           <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                            {formatDateFR(ev.next_earnings_date)}
+                            {formatDateFR(ev.event_date)}
                           </p>
                           <p className="text-[10px] text-slate-500">
-                            {ev.days_until_earnings === 0
-                              ? "Aujourd'hui"
-                              : `Dans ${ev.days_until_earnings} j`}
+                            {ev.days_until === 0 ? "Aujourd'hui" : `Dans ${ev.days_until} j`}
                           </p>
                         </div>
                       </Link>
                     );
-                  })
-                )}
+                  });
+                })()}
               </CardContent>
             </Card>
 

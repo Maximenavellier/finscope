@@ -836,9 +836,24 @@ export interface RadarEarningsItem {
   score_global?: number | null;
 }
 
+export interface RadarCalendarEvent {
+  ticker: string;
+  name: string;
+  logo_url?: string | null;
+  event_type: "earnings" | "ex_dividend";
+  event_date: string;
+  days_until: number;
+  in_portfolio: boolean;
+  in_watchlist: boolean;
+  score_global?: number | null;
+  dividend_yield_pct?: number | null;
+  estimated_annual_net_eur?: number | null;
+}
+
 export interface OpportunityRadarResponse {
   items: RadarItem[];
   upcoming_earnings: RadarEarningsItem[];
+  upcoming_events?: RadarCalendarEvent[];
   buy_zone_count: number;
   updated_at: string;
 }

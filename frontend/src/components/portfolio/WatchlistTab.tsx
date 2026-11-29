@@ -6,7 +6,8 @@ import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatPercent, formatPrice, isValidNumber } from "@/lib/formatters";
+import { prefetchStockOverview } from "@/lib/api";
+import { formatPercent, isValidNumber } from "@/lib/formatters";
 import type { WatchlistItemEnriched, WatchlistResponse } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -48,8 +49,128 @@ export function WatchlistTab({ watchlist, onAdd, onEdit, onDelete }: WatchlistTa
               Votre watchlist est vide. Ajoutez une action ou un ETF avec un prix cible pour recevoir une alerte visuelle.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] border-collapse text-xs">
+            <>
+              {/* Mobile Cards View */}
+              <div className="divide-y divide-slate-100 dark:divide-slate-800/80 md:hidden">
+                {items.map((item) => {
+                  const gScore = isValidNumber(item.score_global) ? item.score_global : null;
+                  const vScore = isValidNumber(item.score_valuation) ? item.score_valuation : null;
+                  const gVariant =
+                    gScore === null ? "secondary" : gScore >= 70 ? "emerald" : gScore >= 45 ? "amber" : "coral";
+                  const vVariant =
+                    vScore === null ? "secondary" : vScore >= 70 ? "emerald" : vScore >= 45 ? "amber" : "coral";
+
+                  return (
+                    <div
+                      key={`mob-${item.id}`}
+                      className={cn(
+                        "space-y-3 p-4",
+                        item.alert_triggered && "bg-emerald-50/40 dark:bg-emerald-950/20"
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <Link
+                          href={`/stock/${encodeURIComponent(item.ticker)}`}
+                          onMouseEnter={() => prefetchStockOverview(item.ticker)}
+                          className="min-w-0 flex-1"
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-bold text-slate-900 dark:text-white">
+                              {item.ticker}
+                            </span>
+                            {item.pea_eligible && <Badge variant="emerald">PEA</Badge>}
+                            {item.asset_type === "ETF" && <Badge variant="secondary">ETF</Badge>}
+                          </div>
+                          <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                            {item.name}
+                          </p>
+                        </Link>
+                        <div className="shrink-0 text-right tabular-nums">
+                          <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                            {formatDisplayPrice(item.current_price, item.currency)}
+                          </p>
+                          {isValidNumber(item.day_change_pct) && (
+                            <p
+                              className={cn(
+                                "text-[11px]",
+                                item.day_change_pct >= 0
+                                  ? "text-emerald-600 dark:text-emerald-400"
+                                  : "text-rose-600 dark:text-rose-400"
+                              )}
+                            >
+                              {formatPercent(item.day_change_pct, { signed: true, decimals: 2 })}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50/80 p-2.5 text-xs tabular-nums dark:bg-slate-800/50">
+                        <div>
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400">Note</p>
+                          <div className="mt-0.5">
+                            <Badge variant={gVariant}>
+                              {gScore !== null ? `${Math.round(gScore)}/100` : "—"}
+                            </Badge>
+                          </div>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400">Valo</p>
+                          <div className="mt-0.5">
+                            <Badge variant={vVariant}>
+                              {vScore !== null ? `${Math.round(vScore)}/100` : "—"}
+                            </Badge>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400">Prix cible</p>
+                          <p className="font-semibold text-slate-800 dark:text-slate-200">
+                            {item.target_price != null
+                              ? formatDisplayPrice(item.target_price, item.target_currency || item.currency)
+                              : "—"}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-xs tabular-nums">
+                          {item.alert_triggered ? (
+                            <Badge variant="emerald" className="font-semibold">
+                              Sous cible ({formatPercent(item.distance_to_target_pct, { signed: true })})
+                            </Badge>
+                          ) : item.distance_to_target_pct != null ? (
+                            <span className="text-slate-500 dark:text-slate-400">
+                              Écart : {formatPercent(item.distance_to_target_pct, { signed: true })}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">Aucune cible</span>
+                          )}
+                        </div>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onEdit(item)}
+                            title="Modifier cible"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-blue-600 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDelete(item)}
+                            title="Retirer de la watchlist"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full min-w-[760px] border-collapse text-xs">
                 <thead>
                   <tr className="border-y border-slate-200 bg-slate-50/80 text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400">
                     <th className="px-4 py-3 text-left font-semibold">Titre</th>
@@ -81,6 +202,7 @@ export function WatchlistTab({ watchlist, onAdd, onEdit, onDelete }: WatchlistTa
                         <td className="px-4 py-3">
                           <Link
                             href={`/stock/${encodeURIComponent(item.ticker)}`}
+                            onMouseEnter={() => prefetchStockOverview(item.ticker)}
                             className="group flex flex-col"
                           >
                             <div className="flex items-center gap-2">
@@ -172,6 +294,7 @@ export function WatchlistTab({ watchlist, onAdd, onEdit, onDelete }: WatchlistTa
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </CardContent>
       </Card>

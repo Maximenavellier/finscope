@@ -116,6 +116,14 @@ def query_screener(
 
     query = db.query(Asset)
 
+    noisy_suffixes = (
+        ".HA", ".SG", ".DU", ".MU", ".HM", ".BE", ".F",
+        ".BK", ".BO", ".MX", ".RO", ".WA",
+    )
+    if not (q and "." in q):
+        for suf in noisy_suffixes:
+            query = query.filter(~Asset.ticker.endswith(suf))
+
     if q and q.strip():
         pat = f"%{q.strip()}%"
         query = query.filter(or_(Asset.ticker.ilike(pat), Asset.name.ilike(pat)))
@@ -127,7 +135,10 @@ def query_screener(
         query = query.filter(Asset.region == region.upper())
 
     if eff_pea_only:
-        query = query.filter(Asset.pea_eligible.is_(True))
+        query = query.filter(
+            Asset.pea_eligible.is_(True),
+            Asset.ticker.contains("."),
+        )
 
     if sector and sector.strip() and sector.strip().upper() != "ALL":
         query = query.filter(Asset.sector == sector.strip())

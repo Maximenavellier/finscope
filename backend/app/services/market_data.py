@@ -211,6 +211,18 @@ def infer_region_and_pea(
     if any(sym.endswith(suf) for suf in NON_EEA_EU_SUFFIXES):
         return "EU", False
 
+    # US OTC / ADR listings (e.g. LVMHF, LVMUY) have no European suffix and are NOT PEA-eligible
+    exch_up = (exchange or "").upper()
+    is_us_otc_or_adr = (
+        "." not in sym
+        and (
+            (len(sym) == 5 and sym.endswith(("F", "Y")))
+            or any(tag in exch_up for tag in ("OTC", "PNK", "PINK", "NYQ", "NMS", "NGM", "ASE", "NASDAQ", "NYSE"))
+        )
+    )
+    if is_us_otc_or_adr:
+        return "US", False
+
     if country in EEA_COUNTRIES:
         return "EU", asset_type == "EQUITY"
     if country in EU_COUNTRIES:
@@ -974,31 +986,21 @@ class MarketDataService:
                     logger.debug("yfinance Search fallback failed for %s: %s", q, exc)
 
             if remote_items:
+                noisy_suffixes = (
+                    ".HA", ".SG", ".DU", ".MU", ".HM", ".BE", ".F",
+                    ".MX", ".RO", ".WA", ".BK", ".BO",
+                )
+                allow_secondary = "." in q
                 for item in remote_items:
                     sym = item["ticker"]
                     if sym in seen:
                         continue
+                    if not allow_secondary and any(sym.endswith(suf) for suf in noisy_suffixes):
+                        continue
                     seen.add(sym)
                     results.append(item)
-                    if db.get(Asset, sym) is None:
-                        db.add(
-                            Asset(
-                                ticker=sym,
-                                name=item["name"][:255],
-                                asset_type=item["asset_type"],
-                                exchange=item["exchange"],
-                                region=item["region"],
-                                pea_eligible=item["pea_eligible"],
-                                sector=item["sector"],
-                                industry=item["industry"],
-                            )
-                        )
                     if len(results) >= limit:
                         break
-                try:
-                    db.commit()
-                except Exception:
-                    db.rollback()
 
         return results[:limit]
 
@@ -1334,10 +1336,20 @@ class MarketDataService:
         if not refresh:
             cached = cache_service.get(db, cache_key)
             if cached is not None:
-                payload = self._repair_cached_quote_payload(db, sym, dict(cached.payload), persist=True)
-                payload["updated_at"] = cached.updated_at.isoformat()
-                payload["is_stale"] = cached.is_stale
-                return payload
+                c_pay = cached.payload if isinstance(cached.payload, dict) else {}
+                c_name = str(c_pay.get("name") or "").strip()
+                c_valid = (
+                    (safe_float(c_pay.get("price")) or 0) > 0
+                    or safe_float(c_pay.get("market_cap")) is not None
+                    or (bool(c_name) and c_name.upper() != sym)
+                    or sym in _seed_by_ticker()
+                )
+                if c_valid:
+                    payload = self._repair_cached_quote_payload(db, sym, dict(c_pay), persist=True)
+                    payload["updated_at"] = cached.updated_at.isoformat()
+                    payload["is_stale"] = cached.is_stale
+                    return payload
+                cache_service.invalidate(db, cache_key)
             stale = cache_service.get(db, cache_key, allow_stale=True)
             if stale is not None and stale.age_seconds <= 86400:
                 payload = self._repair_cached_quote_payload(db, sym, dict(stale.payload), persist=False)
@@ -1503,6 +1515,21 @@ class MarketDataService:
                 fh_industry = fh_profile.get("finnhubIndustry")
                 fh_name = fh_profile.get("name")
                 fh_weburl = fh_profile.get("weburl")
+
+            in_seed = sym in _seed_by_ticker()
+            has_market_signal = any(
+                [
+                    price is not None and price > 0,
+                    safe_float(info.get("marketCap")) is not None,
+                    fast_mcap is not None,
+                    bool(raw_name),
+                    bool(fh_name),
+                    bool(quote_type),
+                    in_seed,
+                ]
+            )
+            if not has_market_signal:
+                raise ValueError(f"Ticker introuvable ou sans données de marché : '{sym}'")
 
             name = self._resolve_quote_name(db, sym, raw_name, fh_name=fh_name)
             asset_type = detect_asset_type(quote_type, name, sym)

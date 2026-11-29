@@ -12,6 +12,11 @@ interface CircularGaugeProps {
   featured?: boolean;
 }
 
+function formatFrDecimals(text?: string | null): string {
+  if (!text) return "";
+  return text.replace(/(\d)\.(\d)/g, "$1,$2");
+}
+
 function CircularGauge({ pillar, featured = false }: CircularGaugeProps) {
   const score = isValidNumber(pillar.score) ? pillar.score : null;
   const tone = getToneClasses(pillar.tone);
@@ -65,7 +70,7 @@ function CircularGauge({ pillar, featured = false }: CircularGaugeProps) {
       <div className="min-w-0 flex-1">
         <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">{pillar.label}</p>
         <p className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400 break-words">
-          {pillar.explanation}
+          {formatFrDecimals(pillar.explanation)}
         </p>
       </div>
     </div>
@@ -97,7 +102,7 @@ export function ScoreBanner({ scores, currency }: { scores: ScoresBundle; curren
             )}
           </div>
           <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-            {scores.valuation_verdict}
+            {formatFrDecimals(scores.valuation_verdict)}
           </p>
         </div>
 

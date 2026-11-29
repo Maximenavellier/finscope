@@ -150,6 +150,9 @@ function isSessionPersistedPath(path: string): boolean {
   const clean = path.split("?")[0];
   return (
     clean === "/api/screener" ||
+    clean === "/api/portfolio/radar" ||
+    clean === "/api/portfolio" ||
+    clean === "/api/watchlist" ||
     /^\/api\/stocks\/[^/]+\/overview$/.test(clean)
   );
 }
@@ -800,4 +803,21 @@ export async function restorePortfolioBackup(
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+const prefetchedTickers = new Set<string>();
+
+export async function prefetchStockOverview(ticker: string): Promise<void> {
+  const sym = ticker.trim().toUpperCase();
+  if (!sym) return;
+  const path = `/api/stocks/${encodeURIComponent(sym)}/overview?refresh=false`;
+  const cached = memoryGetCache.get(path);
+  if (cached && Date.now() - cached.ts < 300_000) return;
+  if (inFlightGets.has(path) || prefetchedTickers.has(sym)) return;
+  prefetchedTickers.add(sym);
+  try {
+    await getStockOverview(sym, false);
+  } catch {
+    prefetchedTickers.delete(sym);
+  }
 }

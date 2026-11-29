@@ -6,6 +6,7 @@ import { Briefcase, Plus, RefreshCw, Star, TrendingUp } from "lucide-react";
 import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
 import { ClosedSalesSection } from "@/components/portfolio/ClosedSalesSection";
 import { DcaAssistantCard } from "@/components/portfolio/DcaAssistantCard";
+import { DividendsCard } from "@/components/portfolio/DividendsCard";
 import { ExportBackupMenu } from "@/components/portfolio/ExportBackupMenu";
 import { PortfolioDonutCard } from "@/components/portfolio/PortfolioDonutCard";
 import { PortfolioPerformanceCard } from "@/components/portfolio/PortfolioPerformanceCard";
@@ -44,6 +45,7 @@ export function PortfolioClient() {
   const [watchlist, setWatchlist] = useState<WatchlistResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"portfolio" | "watchlist">("portfolio");
 
   const [posModalOpen, setPosModalOpen] = useState(false);
@@ -82,6 +84,7 @@ export function PortfolioClient() {
       } else if (!background && !hasPortfolioRef.current) {
         setLoading(true);
       }
+      setLoadError(null);
       try {
         const portfolioPromise = getPortfolio(forceRefresh).then((pRes) => {
           hasPortfolioRef.current = true;
@@ -113,6 +116,12 @@ export function PortfolioClient() {
             // watchlist fetch failure should not block portfolio view
           });
         await Promise.all([portfolioPromise, watchlistPromise]);
+      } catch (err) {
+        setLoadError(
+          err instanceof Error
+            ? err.message
+            : "Impossible de charger le portefeuille."
+        );
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -177,19 +186,39 @@ export function PortfolioClient() {
     }
   };
 
+  const showActionError = (err: unknown, fallback: string) => {
+    setExportNotice({
+      msg: err instanceof Error ? err.message : fallback,
+      isError: true,
+    });
+    setTimeout(() => setExportNotice(null), 5000);
+  };
+
   const handleDeletePosition = async (pos: PortfolioPositionItem) => {
-    await deletePortfolioPosition(pos.id);
-    await loadData(false, true, true);
+    try {
+      await deletePortfolioPosition(pos.id);
+      await loadData(false, true, true);
+    } catch (err) {
+      showActionError(err, `Impossible de supprimer ${pos.ticker}.`);
+    }
   };
 
   const handleDeleteSale = async (sale: PortfolioSaleItem) => {
-    await deletePortfolioSale(sale.id);
-    await loadData(false, true, true);
+    try {
+      await deletePortfolioSale(sale.id);
+      await loadData(false, true, true);
+    } catch (err) {
+      showActionError(err, `Impossible de supprimer la vente ${sale.ticker}.`);
+    }
   };
 
   const handleDeleteWatchlist = async (item: WatchlistItemEnriched) => {
-    await deleteWatchlistItem(item.id);
-    await loadData(false, true, false);
+    try {
+      await deleteWatchlistItem(item.id);
+      await loadData(false, true, false);
+    } catch (err) {
+      showActionError(err, `Impossible de retirer ${item.ticker} de la watchlist.`);
+    }
   };
 
   if (loading && !portfolio) {
@@ -257,6 +286,15 @@ export function PortfolioClient() {
           </Button>
         </div>
       </div>
+
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
+          <span>{loadError}</span>
+          <Button size="sm" variant="outline" onClick={() => loadData(true, false, true)}>
+            Réessayer
+          </Button>
+        </div>
+      )}
 
       {exportNotice && (
         <div
@@ -355,6 +393,8 @@ export function PortfolioClient() {
             }}
             onDelete={handleDeletePosition}
           />
+
+          <DividendsCard dividends={portfolio.dividends} />
 
           <ClosedSalesSection
             sales={portfolio.sales || []}

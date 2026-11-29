@@ -64,6 +64,10 @@ export function PortfolioPeriodicReturnsCard({
 
     const barData = items.map((item) => ({
       value: item.portfolio_return_pct,
+      label: {
+        position: (item.portfolio_return_pct < 0 ? "bottom" : "top") as "top" | "bottom",
+        distance: 4,
+      },
       itemStyle: {
         color:
           item.portfolio_return_pct >= periodTargetPct

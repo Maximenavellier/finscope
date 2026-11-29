@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+import { AppPrefetcher } from "@/components/layout/AppPrefetcher";
 import { ColdStartBanner } from "@/components/layout/ColdStartBanner";
 import { CurrencyProvider } from "@/components/layout/CurrencyProvider";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
@@ -20,7 +21,6 @@ export const viewport: Viewport = {
   ],
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
   viewportFit: "cover",
 };
 
@@ -55,10 +55,11 @@ export default function RootLayout({
       <body className="min-h-screen antialiased">
         <ThemeProvider>
           <CurrencyProvider>
+            <AppPrefetcher />
             <Navbar />
             <ColdStartBanner />
             <PinGateModal />
-            <main className="mx-auto max-w-7xl px-3 py-4 pb-24 sm:px-6 sm:py-6 md:pb-8 lg:px-8">
+            <main className="mx-auto max-w-7xl px-3 py-4 pb-24 sm:px-6 sm:py-6 lg:px-8 lg:pb-8">
               {children}
             </main>
             <MobileBottomNav />

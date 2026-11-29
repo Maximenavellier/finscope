@@ -1892,6 +1892,7 @@ class PortfolioService:
                 {
                     "items": [],
                     "upcoming_earnings": [],
+                    "upcoming_events": [],
                     "buy_zone_count": 0,
                     "updated_at": utc_now().isoformat(),
                 }
@@ -1908,6 +1909,8 @@ class PortfolioService:
 
         radar_items: list[dict[str, Any]] = []
         earnings_items: list[dict[str, Any]] = []
+        calendar_events: list[dict[str, Any]] = []
+        today_dt = date.today()
         buy_zone_count = 0
 
         for sym in tickers:
@@ -2038,6 +2041,54 @@ class PortfolioService:
                         "score_global": score_global,
                     }
                 )
+                calendar_events.append(
+                    {
+                        "ticker": sym,
+                        "name": name,
+                        "logo_url": quote.get("logo_url"),
+                        "event_type": "earnings",
+                        "event_date": next_earn,
+                        "days_until": days_earn_int,
+                        "in_portfolio": in_port,
+                        "in_watchlist": in_wl,
+                        "score_global": score_global,
+                        "dividend_yield_pct": None,
+                        "estimated_annual_net_eur": None,
+                    }
+                )
+
+            ex_div_raw = quote.get("ex_dividend_date")
+            if isinstance(ex_div_raw, str) and len(ex_div_raw) >= 10:
+                try:
+                    ex_div_dt = date.fromisoformat(ex_div_raw[:10])
+                    days_div = (ex_div_dt - today_dt).days
+                    if 0 <= days_div <= 180:
+                        raw_dy = safe_float(quote.get("dividend_yield"))
+                        dy_pct: Optional[float] = None
+                        if raw_dy is not None and raw_dy > 0:
+                            dy_pct = round(raw_dy if raw_dy > 0.25 else raw_dy * 100.0, 2)
+                        est_net_eur: Optional[float] = None
+                        if in_port and val_eur and dy_pct:
+                            gross_yr = val_eur * (dy_pct / 100.0)
+                            tax_factor = 1.0 if envelope == "PEA" else (1.0 - 0.314)
+                            est_net_eur = round(gross_yr * tax_factor, 2)
+                        calendar_events.append(
+                            {
+                                "ticker": sym,
+                                "name": name,
+                                "logo_url": quote.get("logo_url"),
+                                "event_type": "ex_dividend",
+                                "event_date": ex_div_raw[:10],
+                                "days_until": days_div,
+                                "in_portfolio": in_port,
+                                "in_watchlist": in_wl,
+                                "score_global": score_global,
+                                "dividend_yield_pct": dy_pct,
+                                "estimated_annual_net_eur": est_net_eur,
+                            }
+                        )
+                except ValueError:
+                    pass
 
         radar_items.sort(
             key=lambda x: (
@@ -2046,11 +2097,13 @@ class PortfolioService:
             )
         )
         earnings_items.sort(key=lambda x: (x["days_until_earnings"], x["ticker"]))
+        calendar_events.sort(key=lambda x: (x["days_until"], 0 if x["event_type"] == "earnings" else 1, x["ticker"]))
 
         return sanitize_for_json(
             {
                 "items": radar_items,
                 "upcoming_earnings": earnings_items,
+                "upcoming_events": calendar_events,
                 "buy_zone_count": buy_zone_count,
                 "updated_at": utc_now().isoformat(),
             }

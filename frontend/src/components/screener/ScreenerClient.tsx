@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Filter } from "lucide-react";
 import {
   ScreenerFiltersPanel,
@@ -64,6 +64,8 @@ function toNum(val: string): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+const SCREENER_SNAPSHOT_KEY = "finscope_screener_snapshot_v1";
+
 export function ScreenerClient() {
   const [filters, setFilters] = useState<ScreenerFiltersState>(INITIAL_FILTERS);
   const [activePreset, setActivePreset] = useState<string | null>(null);
@@ -74,8 +76,27 @@ export function ScreenerClient() {
   const [data, setData] = useState<ScreenerResponse | null>(null);
   const [seedStatus, setSeedStatus] = useState<SeedStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const reqIdRef = useRef(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(SCREENER_SNAPSHOT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as ScreenerResponse;
+        if (parsed && Array.isArray(parsed.items)) {
+          setData(parsed);
+          setLoading(false);
+        }
+      }
+    } catch {
+      // ignore corrupted snapshot
+    }
+  }, []);
 
   const fetchScreenerData = useCallback(async () => {
+    const reqId = ++reqIdRef.current;
     const params: ScreenerQueryParams = {
       q: filters.q || undefined,
       asset_type: filters.asset_type !== "ALL" ? filters.asset_type : undefined,
@@ -99,9 +120,14 @@ export function ScreenerClient() {
 
     try {
       const res = await getScreener(params);
+      if (reqId !== reqIdRef.current) return;
       setData(res);
+      setError(null);
+    } catch (err) {
+      if (reqId !== reqIdRef.current) return;
+      setError(err instanceof Error ? err.message : "Impossible de charger le screener.");
     } finally {
-      setLoading(false);
+      if (reqId === reqIdRef.current) setLoading(false);
     }
   }, [filters, sortBy, sortDir, page]);
 
@@ -136,12 +162,17 @@ export function ScreenerClient() {
   }, [seedStatus?.status, fetchScreenerData]);
 
   const handleStartSeed = async (onlyMissing: boolean) => {
-    const started = await startScreenerSeed({
-      only_missing: onlyMissing,
-      batch_size: 4,
-      delay_seconds: 1.2,
-    });
-    setSeedStatus(started);
+    try {
+      const started = await startScreenerSeed({
+        only_missing: onlyMissing,
+        batch_size: 4,
+        delay_seconds: 1.2,
+      });
+      setSeedStatus(started);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Impossible de lancer l'enrichissement.");
+    }
   };
 
   const handleSelectPreset = (presetId: string) => {
@@ -208,6 +239,15 @@ export function ScreenerClient() {
         sectors={data?.sectors || []}
         onChange={handleFilterChange}
       />
+
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
+          <span>{error}</span>
+          <Button size="sm" variant="outline" onClick={() => fetchScreenerData()}>
+            Réessayer
+          </Button>
+        </div>
+      )}
 
       {loading && !data ? (
         <Skeleton className="h-96 w-full" />

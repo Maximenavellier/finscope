@@ -176,6 +176,13 @@ def get_stock_overview(
             )
             scores = score_equity(quote, fundamentals, sector_averages=sector_avg)
             fair_value = compute_default_fair_value(quote, fundamentals)
+            if (
+                scores.get("summary_badge") == "Leader sous-évalué"
+                and fair_value.get("available")
+                and fair_value.get("upside_pct") is not None
+                and fair_value["upside_pct"] < -10.0
+            ):
+                scores["summary_badge"] = "Leader de qualité"
             red_flags = detect_red_flags(quote, fundamentals)
 
         persist_asset_scores(db, sym, scores)

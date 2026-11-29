@@ -1,3 +1,6 @@
+import logging
+import os
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
@@ -11,7 +14,25 @@ from app.config import get_settings
 from app.db.database import SessionLocal, get_db, init_db
 from app.routers import portfolio, screener, search, stocks, system, watchlist
 from app.schemas.market import HealthResponse
-from app.services.market_data import seed_assets_metadata
+from app.services.market_data import market_data_service, seed_assets_metadata
+from app.services.portfolio_service import portfolio_service
+from app.services.screener_service import query_screener
+
+logger = logging.getLogger(__name__)
+
+
+def _warmup_startup_caches() -> None:
+    """Non-blocking startup warmup for Portfolio, Watchlist, Radar, and default Screener."""
+    try:
+        with SessionLocal() as db:
+            market_data_service.get_eurusd_rate(db, refresh=False)
+            portfolio_service.get_portfolio_dashboard(db, refresh=False)
+            portfolio_service.get_watchlist(db, refresh=False)
+            portfolio_service.get_opportunity_radar(db, refresh=False)
+            query_screener(db, page=1, page_size=50)
+        logger.info("FinScope startup cache warmup complete.")
+    except Exception as exc:
+        logger.debug("Startup warmup skipped/partial: %s", exc)
 
 
 @asynccontextmanager
@@ -19,6 +40,8 @@ async def lifespan(_: FastAPI):
     init_db()
     with SessionLocal() as db:
         seed_assets_metadata(db)
+    if not os.environ.get("PYTEST_CURRENT_TEST") and os.environ.get("FINSCOPE_DISABLE_WARMUP") != "1":
+        threading.Thread(target=_warmup_startup_caches, name="finscope-warmup", daemon=True).start()
     yield
 
 

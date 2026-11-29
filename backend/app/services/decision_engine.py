@@ -164,8 +164,10 @@ def compute_dca_plan(
     explanations: list[str] = []
     if curr_total > 0:
         explanations.append(
-            f"Répartition actuelle : {current_etf_pct:.1f} % ETF / {current_eq_pct:.1f} % Actions "
-            f"(cible {etf_pct:.0f} % / {eq_pct:.0f} %)."
+            f"Répartition actuelle : {current_etf_pct:.1f}".replace(".", ",")
+            + " % ETF / "
+            + f"{current_eq_pct:.1f}".replace(".", ",")
+            + f" % Actions (cible {etf_pct:.0f} % / {eq_pct:.0f} %)."
         )
     else:
         explanations.append(

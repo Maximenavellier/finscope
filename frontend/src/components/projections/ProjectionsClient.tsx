@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EChartsOption } from "echarts";
 import { ChevronDown, ChevronUp, Loader2, ShieldCheck, SlidersHorizontal, TrendingUp } from "lucide-react";
 import { useTheme } from "next-themes";
@@ -34,6 +34,7 @@ export function ProjectionsClient() {
   const [loadingInit, setLoadingInit] = useState(true);
   const [calculating, setCalculating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const simReqIdRef = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -62,6 +63,7 @@ export function ProjectionsClient() {
 
   const runSimulation = useCallback(async () => {
     if (!defaults) return;
+    const reqId = ++simReqIdRef.current;
     setCalculating(true);
     setError(null);
     try {
@@ -81,11 +83,13 @@ export function ProjectionsClient() {
         index_contributions_to_inflation: indexToInflation,
         career_growth_pct: careerGrowthPct,
       });
+      if (reqId !== simReqIdRef.current) return;
       setResult(res);
     } catch (err) {
+      if (reqId !== simReqIdRef.current) return;
       setError(err instanceof Error ? err.message : "Erreur de simulation.");
     } finally {
-      setCalculating(false);
+      if (reqId === simReqIdRef.current) setCalculating(false);
     }
   }, [
     defaults,

@@ -1,0 +1,133 @@
+from types import SimpleNamespace
+
+import pandas as pd
+
+from app.db.models import Asset
+from app.services.market_data import infer_region_and_pea, market_data_service
+
+
+def test_infer_region_and_pea_excludes_us_otc_adr():
+    assert infer_region_and_pea("LVMHF", "France", "PNK", "EQUITY") == ("US", False)
+    assert infer_region_and_pea("LVMUY", "France", "OTC", "EQUITY") == ("US", False)
+    assert infer_region_and_pea("ASMLF", "Netherlands", "PNK", "EQUITY") == ("US", False)
+    assert infer_region_and_pea("MC.PA", "France", "PAR", "EQUITY") == ("EU", True)
+    assert infer_region_and_pea("ASML.AS", "Netherlands", "AMS", "EQUITY") == ("EU", True)
+
+
+def test_screener_excludes_secondary_exchange_noise_and_otc_pea(client, db_session):
+    db_session.add_all(
+        [
+            Asset(
+                ticker="PEA.HA",
+                name="Pegasystems Hanover",
+                asset_type="EQUITY",
+                region="EU",
+                pea_eligible=True,
+                score_global=99.0,
+            ),
+            Asset(
+                ticker="PEACE-R.BK",
+                name="Peace Bangkok",
+                asset_type="EQUITY",
+                region="OTHER",
+                pea_eligible=False,
+                score_global=98.0,
+            ),
+            Asset(
+                ticker="LVMHF",
+                name="LVMH OTC",
+                asset_type="EQUITY",
+                region="EU",
+                pea_eligible=True,
+                score_global=95.0,
+            ),
+        ]
+    )
+    db_session.commit()
+
+    res = client.get("/api/screener?page_size=20")
+    assert res.status_code == 200
+    tickers = {item["ticker"] for item in res.json()["items"]}
+    assert "PEA.HA" not in tickers
+    assert "PEACE-R.BK" not in tickers
+
+    pea_res = client.get("/api/screener?pea_only=true&page_size=50")
+    assert pea_res.status_code == 200
+    pea_tickers = {item["ticker"] for item in pea_res.json()["items"]}
+    assert "LVMHF" not in pea_tickers
+    assert "PEA.HA" not in pea_tickers
+
+
+def test_unknown_ticker_overview_returns_404_and_does_not_persist(client, db_session, monkeypatch):
+    class EmptyTicker:
+        info = {}
+        fast_info = {}
+
+        def history(self, *args, **kwargs):
+            return pd.DataFrame()
+
+    monkeypatch.setattr("app.services.market_data.yf.Ticker", lambda sym: EmptyTicker())
+    monkeypatch.setattr(market_data_service, "_finnhub_get", lambda *args, **kwargs: None)
+
+    res = client.get("/api/stocks/INVALIDTICKER999/overview")
+    assert res.status_code == 404
+    assert db_session.get(Asset, "INVALIDTICKER999") is None
+
+
+def test_opportunity_radar_includes_unified_earnings_and_ex_dividend_events(client, db_session, monkeypatch):
+    from datetime import date, timedelta
+
+    from app.db.models import PortfolioPosition
+
+    earn_date = (date.today() + timedelta(days=12)).isoformat()
+    div_date = (date.today() + timedelta(days=5)).isoformat()
+
+    db_session.add(
+        PortfolioPosition(
+            ticker="NVDA",
+            envelope="CTO",
+            quantity=10.0,
+            pru=100.0,
+            currency="EUR",
+        )
+    )
+    db_session.commit()
+
+    monkeypatch.setattr(
+        "app.services.portfolio_service.market_data_service.get_eurusd_rate",
+        lambda db, refresh=False: {"rate": 1.0},
+    )
+    monkeypatch.setattr(
+        "app.services.portfolio_service._enrich_tickers_parallel",
+        lambda db, tickers, refresh=False: {
+            "NVDA": {
+                "quote": {
+                    "ticker": "NVDA",
+                    "name": "NVIDIA Corp.",
+                    "asset_type": "EQUITY",
+                    "currency": "EUR",
+                    "price": 120.0,
+                    "next_earnings_date": earn_date,
+                    "days_until_earnings": 12,
+                    "ex_dividend_date": div_date,
+                    "dividend_yield": 0.02,
+                },
+                "scores": {"global": {"score": 85.0}},
+                "fair_value": {"fair_value": 150.0, "margin_of_safety_pct": 20.0},
+                "red_flags": [],
+            }
+        },
+    )
+
+    res = client.get("/api/portfolio/radar")
+    assert res.status_code == 200
+    data = res.json()
+    events = data["upcoming_events"]
+    assert len(events) == 2
+    assert events[0]["event_type"] == "ex_dividend"
+    assert events[0]["event_date"] == div_date
+    assert events[0]["days_until"] == 5
+    assert events[0]["estimated_annual_net_eur"] is not None
+    assert events[1]["event_type"] == "earnings"
+    assert events[1]["event_date"] == earn_date
+

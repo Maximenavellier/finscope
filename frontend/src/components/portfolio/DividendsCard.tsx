@@ -18,6 +18,18 @@ export function DividendsCard({ dividends }: DividendsCardProps) {
   const convEur = (v: number) => convertAmount(v, "EUR", displayCurrency) ?? v;
 
   const hasData = Boolean(dividends && dividends.payers_count > 0);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const upcomingExDivs = (dividends?.items || [])
+    .filter((it) => Boolean(it.ex_dividend_date && it.ex_dividend_date >= todayIso))
+    .map((it) => {
+      const diffMs =
+        new Date(`${it.ex_dividend_date}T00:00:00Z`).getTime() -
+        new Date(`${todayIso}T00:00:00Z`).getTime();
+      const daysUntil = Math.max(0, Math.round(diffMs / 86_400_000));
+      return { ...it, daysUntil };
+    })
+    .sort((a, b) => a.daysUntil - b.daysUntil)
+    .slice(0, 5);
 
   return (
     <Card>
@@ -83,6 +95,32 @@ export function DividendsCard({ dividends }: DividendsCardProps) {
                 <p className="text-[11px] text-slate-400">Sur capital investi</p>
               </div>
             </div>
+
+            {upcomingExDivs.length > 0 && (
+              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+                <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                  <Calendar className="h-3.5 w-3.5" />
+                  <span>Prochains détachements (Ex-Div)</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {upcomingExDivs.map((ev) => (
+                    <Link
+                      key={`exdiv-${ev.position_id}`}
+                      href={`/stock/${encodeURIComponent(ev.ticker)}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:border-emerald-400 dark:border-emerald-800/70 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      <span className="font-bold text-slate-900 dark:text-white">{ev.ticker}</span>
+                      <span className="text-slate-500 dark:text-slate-400">
+                        {formatDateFR(ev.ex_dividend_date!)}
+                      </span>
+                      <Badge variant="emerald">
+                        {ev.daysUntil === 0 ? "Auj." : `J-${ev.daysUntil}`}
+                      </Badge>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 dark:divide-slate-800/80 dark:border-slate-800">
               {dividends.items.map((item) => (

@@ -336,9 +336,24 @@ class RadarEarningsItem(BaseModel):
     score_global: Optional[float] = None
 
 
+class RadarCalendarEvent(BaseModel):
+    ticker: str
+    name: str
+    logo_url: Optional[str] = None
+    event_type: Literal["earnings", "ex_dividend"]
+    event_date: str
+    days_until: int
+    in_portfolio: bool = False
+    in_watchlist: bool = False
+    score_global: Optional[float] = None
+    dividend_yield_pct: Optional[float] = None
+    estimated_annual_net_eur: Optional[float] = None
+
+
 class OpportunityRadarResponse(BaseModel):
     items: list[RadarItem] = Field(default_factory=list)
     upcoming_earnings: list[RadarEarningsItem] = Field(default_factory=list)
+    upcoming_events: list[RadarCalendarEvent] = Field(default_factory=list)
     buy_zone_count: int = 0
     updated_at: str
 

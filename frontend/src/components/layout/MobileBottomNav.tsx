@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 const MOBILE_TABS = [
   { href: "/", label: "Radar", icon: Home },
   { href: "/portfolio", label: "Portefeuille", icon: Briefcase },
-  { href: "/projections", label: "Objectifs", icon: TrendingUp },
+  { href: "/projections", label: "Projections", icon: TrendingUp },
   { href: "/compare", label: "Duel", icon: Scale },
   { href: "/screener", label: "Screener", icon: Filter },
 ];
@@ -19,7 +19,7 @@ export function MobileBottomNav() {
   return (
     <nav
       aria-label="Navigation mobile"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/90 bg-white/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] md:hidden dark:border-slate-800/90 dark:bg-slate-950/95"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/90 bg-white/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] lg:hidden dark:border-slate-800/90 dark:bg-slate-950/95"
     >
       <div className="mx-auto grid max-w-lg grid-cols-5 px-1 py-1.5">
         {MOBILE_TABS.map(({ href, label, icon: Icon }) => {

@@ -159,9 +159,11 @@ export function DuelVerdictBanner({
     const sB = overviewB.scores[p.key]?.score;
     let winner: "A" | "B" | "tie" | null = null;
     if (isValidNumber(sA) && isValidNumber(sB)) {
-      if (Math.abs(sA - sB) < 0.5) {
+      const rA = Math.round(sA);
+      const rB = Math.round(sB);
+      if (rA === rB) {
         winner = "tie";
-      } else if (sA > sB) {
+      } else if (rA > rB) {
         winner = "A";
         winsA += 1;
         proseWinsA.push(p.prose);
