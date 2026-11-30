@@ -3,6 +3,7 @@ import logging
 import math
 import threading
 from bisect import bisect_right
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -407,6 +408,7 @@ _fmp_blocked_until: Optional[datetime] = None
 
 _bg_lock = threading.Lock()
 _bg_inflight: set[str] = set()
+_bg_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="finscope-bg")
 
 
 class MarketDataService:
@@ -418,7 +420,7 @@ class MarketDataService:
         task_key: str,
         worker_fn: Callable[[Session], None],
     ) -> None:
-        """Run a background cache refresh in a daemon thread (skipped on StaticPool tests)."""
+        """Run a background cache refresh in a bounded thread pool (skipped on StaticPool tests)."""
         try:
             bind = db.get_bind()
         except Exception:
@@ -443,7 +445,7 @@ class MarketDataService:
                 with _bg_lock:
                     _bg_inflight.discard(task_key)
 
-        threading.Thread(target=_run, daemon=True).start()
+        _bg_executor.submit(_run)
 
     def is_fmp_rate_limited(self) -> bool:
         global _fmp_blocked_until

@@ -33,8 +33,8 @@ import type {
 } from "./types";
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
-const REQUEST_TIMEOUT_MS = 55_000;
-const COLD_START_THRESHOLD_MS = 3_000;
+const REQUEST_TIMEOUT_MS = 90_000;
+const COLD_START_THRESHOLD_MS = 6_000;
 const RETRY_DELAY_MS = 2_500;
 
 type WakeupListener = (waking: boolean) => void;

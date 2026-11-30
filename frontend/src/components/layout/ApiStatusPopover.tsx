@@ -34,6 +34,9 @@ export function ApiStatusPopover() {
 
   useEffect(() => {
     if (!open) return;
+    if (!status && !loading) {
+      loadStatus(false);
+    }
     const onDocClick = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) {
         setOpen(false);
@@ -41,7 +44,7 @@ export function ApiStatusPopover() {
     };
     document.addEventListener("mousedown", onDocClick);
     return () => document.removeEventListener("mousedown", onDocClick);
-  }, [open]);
+  }, [open, status, loading, loadStatus]);
 
   const handleClearCache = async () => {
     setClearing(true);
@@ -107,6 +110,13 @@ export function ApiStatusPopover() {
           </div>
 
           <div className="space-y-2">
+            {!status && (
+              <p className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5 text-center text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400">
+                {loading
+                  ? "Vérification des sources en cours..."
+                  : "Statut indisponible. Cliquez sur Tester pour réessayer."}
+              </p>
+            )}
             {(status?.providers || []).map((p) => (
               <div
                 key={p.id}

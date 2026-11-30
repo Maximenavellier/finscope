@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.db.database import get_db
 from app.db.models import MarketCache
 from app.schemas.market import SystemStatusResponse
-from app.services.cache_service import cache_service
+from app.services.cache_service import _is_sqlite_session, _sqlite_write_lock, cache_service
 from app.services.market_data import market_data_service
 from app.services.portfolio_service import portfolio_service
 from app.services.sec_edgar import SEC_HEADERS
@@ -260,14 +260,26 @@ def clear_system_cache(
     db: Session = Depends(get_db),
 ):
     global _cached_status
-    q = db.query(MarketCache)
-    if prefix and prefix.strip():
-        q = q.filter(MarketCache.cache_key.startswith(prefix.strip()))
-    deleted = q.delete(synchronize_session=False)
-    db.commit()
+
+    def _delete_rows() -> int:
+        q = db.query(MarketCache)
+        if prefix and prefix.strip():
+            q = q.filter(MarketCache.cache_key.startswith(prefix.strip()))
+        count = q.delete(synchronize_session=False)
+        db.commit()
+        return int(count or 0)
+
+    if _is_sqlite_session(db):
+        with _sqlite_write_lock:
+            deleted = _delete_rows()
+    else:
+        deleted = _delete_rows()
+
     cache_service.clear_memory(db, prefix)
     portfolio_service.invalidate_response_cache(db)
-    with _status_lock:
-        _cached_status = None
+    was_fmp_limited = market_data_service.is_fmp_rate_limited()
     market_data_service.reset_fmp_rate_limit()
-    return {"cleared": int(deleted or 0)}
+    if was_fmp_limited:
+        with _status_lock:
+            _cached_status = None
+    return {"cleared": deleted}

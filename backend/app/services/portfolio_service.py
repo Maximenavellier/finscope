@@ -86,6 +86,20 @@ def _convert_currency(amount: float, from_cur: str, to_cur: str, eurusd: float) 
     return amount
 
 
+_ticker_locks_guard = threading.Lock()
+_ticker_locks: dict[tuple[int, str], threading.Lock] = {}
+
+
+def _get_ticker_lock(bind_id: int, sym: str) -> threading.Lock:
+    key = (bind_id, sym)
+    with _ticker_locks_guard:
+        lock = _ticker_locks.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _ticker_locks[key] = lock
+        return lock
+
+
 def _enrich_single_ticker(
     ticker: str,
     session_factory: Callable[[], Session],
@@ -93,83 +107,87 @@ def _enrich_single_ticker(
 ) -> Optional[dict[str, Any]]:
     sym = normalize_ticker(ticker)
     with session_factory() as db:
-        try:
-            quote = market_data_service.get_quote_and_info(db, sym, refresh=refresh)
-            prices: Optional[dict[str, Any]] = None
-            if quote.get("asset_type") == "ETF":
-                prices = market_data_service.get_price_history(db, sym, period="MAX", refresh=False)
-                scores = score_etf(quote, prices)
-                fair_value = None
-                red_flags: list[dict[str, Any]] = []
-            else:
-                try:
+        bind = db.get_bind()
+        bind_id = id(getattr(bind, "engine", bind))
+        ticker_lock = _get_ticker_lock(bind_id, sym)
+        with ticker_lock:
+            try:
+                quote = market_data_service.get_quote_and_info(db, sym, refresh=refresh)
+                prices: Optional[dict[str, Any]] = None
+                if quote.get("asset_type") == "ETF":
                     prices = market_data_service.get_price_history(db, sym, period="MAX", refresh=False)
-                except Exception:
-                    prices = None
-                funds = market_data_service.get_fundamentals(db, sym, refresh=False)
-                sec_avg = get_cached_sector_averages(
-                    db, quote.get("sector"), quote.get("industry"), sym
-                )
-                scores = score_equity(quote, funds, sector_averages=sec_avg)
-                fair_value = compute_default_fair_value(quote, funds)
-                red_flags = detect_red_flags(quote, funds)
-            new_score = safe_float((scores.get("global") or {}).get("score"))
-            asset_row = db.get(Asset, sym)
-            should_persist = refresh or asset_row is None or asset_row.score_global is None
-            if not should_persist and new_score is not None and asset_row is not None:
-                if abs(float(asset_row.score_global) - new_score) > 0.5:
-                    should_persist = True
-            if should_persist:
-                persist_asset_scores(db, sym, scores)
-            return {
-                "quote": quote,
-                "prices": prices,
-                "scores": scores,
-                "metrics": scores.get("metrics") or {},
-                "roa": safe_float(quote.get("roa")),
-                "fair_value": fair_value,
-                "red_flags": red_flags,
-            }
-        except Exception as exc:
-            logger.warning("Enrichment failed for %s: %s", sym, exc)
-            asset = db.get(Asset, sym)
-            if asset is None:
-                return None
-            return {
-                "quote": {
-                    "ticker": asset.ticker,
-                    "name": asset.name,
-                    "logo_url": asset.logo_url,
-                    "asset_type": asset.asset_type,
-                    "region": asset.region,
-                    "pea_eligible": asset.pea_eligible,
-                    "sector": asset.sector,
-                    "currency": asset.currency,
-                    "price": asset.price,
-                    "market_cap": asset.market_cap,
-                    "day_change_pct": None,
-                },
-                "scores": {
-                    "global": {"score": asset.score_global},
-                    "valuation": {"score": asset.score_valuation},
-                    "summary_badge": None,
-                    "summary_tone": None,
-                },
-                "metrics": {
-                    "pe": asset.pe,
-                    "forward_pe": asset.forward_pe,
-                    "p_fcf": asset.p_fcf,
-                    "peg": asset.peg,
-                    "rev_growth_1y": asset.rev_growth_1y,
-                    "eps_growth_1y": asset.eps_growth_1y,
-                    "gross_margin": asset.gross_margin,
-                    "op_margin": asset.op_margin,
-                    "net_margin": asset.net_margin,
-                    "roe": asset.roe,
-                    "net_debt_ebitda": asset.net_debt_ebitda,
-                },
-                "roa": None,
-            }
+                    scores = score_etf(quote, prices)
+                    fair_value = None
+                    red_flags: list[dict[str, Any]] = []
+                else:
+                    try:
+                        prices = market_data_service.get_price_history(db, sym, period="MAX", refresh=False)
+                    except Exception:
+                        prices = None
+                    funds = market_data_service.get_fundamentals(db, sym, refresh=False)
+                    sec_avg = get_cached_sector_averages(
+                        db, quote.get("sector"), quote.get("industry"), sym
+                    )
+                    scores = score_equity(quote, funds, sector_averages=sec_avg)
+                    fair_value = compute_default_fair_value(quote, funds)
+                    red_flags = detect_red_flags(quote, funds)
+                new_score = safe_float((scores.get("global") or {}).get("score"))
+                asset_row = db.get(Asset, sym)
+                should_persist = refresh or asset_row is None or asset_row.score_global is None
+                if not should_persist and new_score is not None and asset_row is not None:
+                    if abs(float(asset_row.score_global) - new_score) > 0.5:
+                        should_persist = True
+                if should_persist:
+                    persist_asset_scores(db, sym, scores)
+                return {
+                    "quote": quote,
+                    "prices": prices,
+                    "scores": scores,
+                    "metrics": scores.get("metrics") or {},
+                    "roa": safe_float(quote.get("roa")),
+                    "fair_value": fair_value,
+                    "red_flags": red_flags,
+                }
+            except Exception as exc:
+                logger.warning("Enrichment failed for %s: %s", sym, exc)
+                asset = db.get(Asset, sym)
+                if asset is None:
+                    return None
+                return {
+                    "quote": {
+                        "ticker": asset.ticker,
+                        "name": asset.name,
+                        "logo_url": asset.logo_url,
+                        "asset_type": asset.asset_type,
+                        "region": asset.region,
+                        "pea_eligible": asset.pea_eligible,
+                        "sector": asset.sector,
+                        "currency": asset.currency,
+                        "price": asset.price,
+                        "market_cap": asset.market_cap,
+                        "day_change_pct": None,
+                    },
+                    "scores": {
+                        "global": {"score": asset.score_global},
+                        "valuation": {"score": asset.score_valuation},
+                        "summary_badge": None,
+                        "summary_tone": None,
+                    },
+                    "metrics": {
+                        "pe": asset.pe,
+                        "forward_pe": asset.forward_pe,
+                        "p_fcf": asset.p_fcf,
+                        "peg": asset.peg,
+                        "rev_growth_1y": asset.rev_growth_1y,
+                        "eps_growth_1y": asset.eps_growth_1y,
+                        "gross_margin": asset.gross_margin,
+                        "op_margin": asset.op_margin,
+                        "net_margin": asset.net_margin,
+                        "roe": asset.roe,
+                        "net_debt_ebitda": asset.net_debt_ebitda,
+                    },
+                    "roa": None,
+                }
 
 
 def _enrich_tickers_parallel(

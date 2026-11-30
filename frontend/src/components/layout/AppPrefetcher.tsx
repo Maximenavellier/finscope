@@ -46,10 +46,13 @@ export function AppPrefetcher() {
         }
       }
 
-      // Wave 1: core navigation pages in parallel
-      const [radarRes, portRes, wlRes, scrRes] = await Promise.allSettled([
+      // Wave 1a: warm portfolio first so shared tickers populate backend cache before radar/watchlist
+      const [portRes] = await Promise.allSettled([getPortfolio(false)]);
+      if (cancelled) return;
+
+      // Wave 1b: remaining core pages (now benefiting from warm ticker cache)
+      const [radarRes, wlRes, scrRes] = await Promise.allSettled([
         getOpportunityRadar(false),
-        getPortfolio(false),
         getWatchlist(false),
         getScreener({ sort_by: "score_global", sort_dir: "desc", page: 1, page_size: 50 }),
       ]);
@@ -112,7 +115,7 @@ export function AppPrefetcher() {
           })
         );
       }
-    }, 150);
+    }, 1200);
 
     return () => {
       cancelled = true;

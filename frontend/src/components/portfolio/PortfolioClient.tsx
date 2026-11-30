@@ -138,23 +138,32 @@ export function PortfolioClient() {
           }
           return pRes;
         });
-        const watchlistPromise = getWatchlist(forceRefresh)
-          .then((wRes) => {
-            setWatchlist(wRes);
-          })
-          .catch(() => {
-            // watchlist fetch failure should not block portfolio view
-          });
-        const radarPromise = getOpportunityRadar(forceRefresh)
-          .then((rRes) => {
-            if (rRes?.upcoming_events) {
-              setUpcomingEvents(rRes.upcoming_events);
-            }
-          })
-          .catch(() => {
-            // radar events failure should not block portfolio view
-          });
-        await Promise.all([portfolioPromise, watchlistPromise, radarPromise]);
+        const runSecondaryFetches = () => {
+          const watchlistPromise = getWatchlist(forceRefresh)
+            .then((wRes) => {
+              setWatchlist(wRes);
+            })
+            .catch(() => {
+              // watchlist fetch failure should not block portfolio view
+            });
+          const radarPromise = getOpportunityRadar(forceRefresh)
+            .then((rRes) => {
+              if (rRes?.upcoming_events) {
+                setUpcomingEvents(rRes.upcoming_events);
+              }
+            })
+            .catch(() => {
+              // radar events failure should not block portfolio view
+            });
+          return Promise.all([watchlistPromise, radarPromise]);
+        };
+
+        if (!hasPortfolioRef.current) {
+          await portfolioPromise;
+          await runSecondaryFetches();
+        } else {
+          await Promise.all([portfolioPromise, runSecondaryFetches()]);
+        }
       } catch (err) {
         setLoadError(
           err instanceof Error
