@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Loader2, Target, Wallet } from "lucide-react";
+import { Check, Loader2, Pencil, Target, X } from "lucide-react";
 import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
 import { InfoTooltip } from "@/components/stock/InfoTooltip";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   formatCompactNumber,
@@ -37,8 +36,8 @@ export function WeightedStatsCard({
 }: WeightedStatsCardProps) {
   const { displayCurrency, convertAmount } = useDisplayCurrency();
   const [cashInput, setCashInput] = useState(String(stats.cash_eur ?? 0));
+  const [editingCash, setEditingCash] = useState(false);
   const [savingCash, setSavingCash] = useState(false);
-  const [cashSavedFeedback, setCashSavedFeedback] = useState(false);
 
   useEffect(() => {
     setCashInput(String(stats.cash_eur ?? 0));
@@ -52,8 +51,7 @@ export function WeightedStatsCard({
     setSavingCash(true);
     try {
       await onSaveCash(cleaned);
-      setCashSavedFeedback(true);
-      setTimeout(() => setCashSavedFeedback(false), 1800);
+      setEditingCash(false);
     } finally {
       setSavingCash(false);
     }
@@ -77,7 +75,6 @@ export function WeightedStatsCard({
     { label: "Marge opé.", value: formatPercent(stats.op_margin, { isDecimal: true }) },
     { label: "Marge nette", value: formatPercent(stats.net_margin, { isDecimal: true }) },
     { label: "ROE", value: formatPercent(stats.roe, { isDecimal: true }) },
-    { label: "ROA", value: formatPercent(stats.roa, { isDecimal: true }) },
     { label: "Croissance CA", value: formatPercent(stats.rev_growth_1y, { isDecimal: true, signed: true }) },
     { label: "Croissance BPA", value: formatPercent(stats.eps_growth_1y, { isDecimal: true, signed: true }) },
     { label: "Dette nette / EBITDA", value: formatMultiple(stats.net_debt_ebitda) },
@@ -120,11 +117,74 @@ export function WeightedStatsCard({
                 ? ` (dt ${formatPrice(conv(stats.total_fees_eur), displayCurrency)} frais)`
                 : ""}
             </p>
-            {(stats.cash_eur ?? 0) > 0 && (
-              <p className="text-[10px] tabular-nums text-slate-400">
-                Dont espèces : {formatPrice(conv(stats.cash_eur), displayCurrency)}
+            {onSaveCash ? (
+              editingCash ? (
+                <form
+                  onSubmit={handleCashSave}
+                  className="mt-1 flex items-center gap-1"
+                >
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    autoFocus
+                    value={cashInput}
+                    onChange={(e) => setCashInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setCashInput(String(stats.cash_eur ?? 0));
+                        setEditingCash(false);
+                      }
+                    }}
+                    placeholder="0.00"
+                    className="h-6 w-20 rounded-md border border-blue-400 bg-white px-1.5 text-right text-[11px] font-semibold tabular-nums text-slate-900 focus:outline-none dark:border-blue-600 dark:bg-slate-900 dark:text-slate-100"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingCash}
+                    aria-label="Enregistrer les espèces"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    {savingCash ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Check className="h-3 w-3" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Annuler"
+                    onClick={() => {
+                      setCashInput(String(stats.cash_eur ?? 0));
+                      setEditingCash(false);
+                    }}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-md text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setEditingCash(true)}
+                  title="Modifier les espèces disponibles (PEA / CTO)"
+                  className="mt-0.5 inline-flex items-center gap-1 text-[10px] tabular-nums text-slate-400 transition-colors hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+                >
+                  <span>Dont espèces :</span>
+                  <span className="whitespace-nowrap font-medium text-slate-600 dark:text-slate-300">
+                    {formatPrice(conv(stats.cash_eur ?? 0), displayCurrency)}
+                  </span>
+                  <Pencil className="h-2.5 w-2.5 shrink-0 opacity-70" />
+                </button>
+              )
+            ) : (stats.cash_eur ?? 0) > 0 ? (
+              <p className="mt-0.5 text-[10px] tabular-nums text-slate-400">
+                Dont espèces :{" "}
+                <span className="whitespace-nowrap">
+                  {formatPrice(conv(stats.cash_eur), displayCurrency)}
+                </span>
               </p>
-            )}
+            ) : null}
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
@@ -215,44 +275,6 @@ export function WeightedStatsCard({
           </div>
         </div>
 
-        {/* Editable Cash Reserve (PEA / CTO uninvested cash) */}
-        {onSaveCash && (
-          <form
-            onSubmit={handleCashSave}
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/40"
-          >
-            <div className="flex items-center gap-2">
-              <Wallet className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                Cash disponible (€)
-              </span>
-              <InfoTooltip
-                text="Espèces non investies sur vos comptes PEA/CTO. Ce montant est ajouté au Capital investi et à la Valeur totale sans fausser le calcul de plus-value boursière."
-                example="Exemple : Tu as 10 000 € d'actions (+1 000 € de gain) et 2 000 € de liquidités en attente. Ton patrimoine total affiche 12 000 € mais ta plus-value reste exactement +1 000 €. En gros, ton cash en poche ne gonfle pas artificiellement tes gains."
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={cashInput}
-                onChange={(e) => setCashInput(e.target.value)}
-                placeholder="0.00"
-                className="w-28 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-right text-xs font-semibold tabular-nums text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              />
-              <Button type="submit" variant="outline" size="sm" disabled={savingCash}>
-                {savingCash ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : cashSavedFeedback ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-600" />
-                ) : null}
-                <span>{cashSavedFeedback ? "Enregistré" : "Enregistrer"}</span>
-              </Button>
-            </div>
-          </form>
-        )}
-
         {/* Annualized Return (TWR / CAGR) vs Target */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-950/40">
           <div className="flex items-center gap-2">
@@ -302,9 +324,9 @@ export function WeightedStatsCard({
           </div>
         </div>
 
-        {/* Equities-only weighted fundamentals */}
+        {/* Equities-only weighted fundamentals (3 rows x 4 columns = 12 ratios) */}
         {stats.equities_count > 0 && (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
             {fundamentalsItems.map((item) => (
               <div
                 key={item.label}

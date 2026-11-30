@@ -575,14 +575,15 @@ class PortfolioService:
                 current_value_eur, quote, info_bundle.get("prices")
             )
             div_yield_pct = _extract_dividend_yield_pct(quote, live_price)
-            annual_div_eur = (
-                round(current_value_eur * (div_yield_pct / 100.0), 2)
+            annual_div_raw = (
+                current_value_eur * (div_yield_pct / 100.0)
                 if (div_yield_pct is not None and current_value_eur > 0)
                 else 0.0
             )
+            annual_div_eur = round(annual_div_raw, 2)
             yoc_pct = (
-                round((annual_div_eur / cost_basis_eur) * 100.0, 2)
-                if (annual_div_eur > 0 and cost_basis_eur > 0)
+                round((annual_div_raw / cost_basis_eur) * 100.0, 2)
+                if (annual_div_raw > 0 and cost_basis_eur > 0)
                 else None
             )
 
@@ -777,7 +778,8 @@ class PortfolioService:
         for item in valued_items:
             gross = item.get("annual_dividend_eur") or 0.0
             dy_pct = item.get("dividend_yield_pct")
-            if gross <= 0 or dy_pct is None:
+            ex_div = item.get("ex_dividend_date")
+            if (dy_pct is None or dy_pct <= 0) and not ex_div:
                 continue
             net = round(gross * (1.0 - cto_tax_rate / 100.0), 2) if item["envelope"] == "CTO" else round(gross, 2)
             div_items.append(
@@ -786,11 +788,11 @@ class PortfolioService:
                     "ticker": item["ticker"],
                     "name": item["name"],
                     "envelope": item["envelope"],
-                    "dividend_yield_pct": dy_pct,
+                    "dividend_yield_pct": dy_pct or 0.0,
                     "yield_on_cost_pct": item.get("yield_on_cost_pct"),
                     "annual_gross_eur": round(gross, 2),
                     "annual_net_eur": net,
-                    "ex_dividend_date": item.get("ex_dividend_date"),
+                    "ex_dividend_date": ex_div,
                 }
             )
         div_items.sort(key=lambda d: d["annual_gross_eur"], reverse=True)

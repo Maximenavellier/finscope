@@ -1639,9 +1639,18 @@ class MarketDataService:
                 if prev_cached is not None and isinstance(prev_cached.payload, dict):
                     cached_base = dict(prev_cached.payload)
                     cached_name = str(cached_base.get("name") or "").strip()
-                    has_meta = bool(cached_name and cached_name.upper() != sym) and (
-                        cached_base.get("asset_type") == "ETF"
-                        or (bool(cached_base.get("sector")) and bool(cached_base.get("financial_currency")))
+                    needs_fin_ccy_refresh = (
+                        cached_base.get("asset_type") != "ETF"
+                        and not cached_base.get("financial_currency")
+                        and (
+                            cached_base.get("ebitda_info") is not None
+                            or cached_base.get("free_cashflow_info") is not None
+                        )
+                    )
+                    has_meta = (
+                        bool(cached_name and cached_name.upper() != sym)
+                        and not needs_fin_ccy_refresh
+                        and (cached_base.get("asset_type") == "ETF" or bool(cached_base.get("sector")))
                     )
                     if has_meta:
                         payload = self._repair_cached_quote_payload(db, sym, cached_base, persist=False)

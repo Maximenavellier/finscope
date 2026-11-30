@@ -508,7 +508,7 @@ export function PortfolioClient() {
             onDeleteSale={handleDeleteSale}
           />
 
-          <DcaAssistantCard refreshSignal={perfRefreshKey} />
+          <DcaAssistantCard refreshSignal={perfRefreshKey} positions={portfolio.positions} />
         </div>
       )}
 

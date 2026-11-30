@@ -85,6 +85,18 @@ export function PortfolioPeriodicReturnsCard({
       },
     }));
 
+    const allVals = items.flatMap((i) => [
+      i.portfolio_return_pct,
+      i.benchmark_return_pct,
+      periodTargetPct,
+    ]);
+    const rawMin = Math.min(0, ...allVals);
+    const rawMax = Math.max(0, ...allVals);
+    const span = Math.max(10, rawMax - rawMin);
+    const yMin =
+      rawMin < 0 ? Math.floor((rawMin - Math.max(5, span * 0.22)) / 5) * 5 : 0;
+    const yMax = Math.ceil((rawMax + Math.max(3, span * 0.14)) / 5) * 5;
+
     return {
       animationDuration: 280,
       tooltip: {
@@ -117,17 +129,19 @@ export function PortfolioPeriodicReturnsCard({
         left: 12,
         right: 22,
         top: 36,
-        bottom: isModal ? 54 : 26,
+        bottom: isModal ? 58 : 30,
         containLabel: true,
       },
       xAxis: {
         type: "category",
         data: labels,
-        axisLabel: { color: textColor, fontSize: 10, hideOverlap: true },
+        axisLabel: { color: textColor, fontSize: 10, margin: 10, hideOverlap: true },
         axisLine: { lineStyle: { color: splitColor } },
       },
       yAxis: {
         type: "value",
+        min: yMin,
+        max: yMax,
         axisLabel: {
           color: textColor,
           fontSize: 10,

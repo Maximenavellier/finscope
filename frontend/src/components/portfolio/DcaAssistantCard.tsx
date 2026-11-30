@@ -9,16 +9,17 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getDcaSettings, postDcaPlan } from "@/lib/api";
 import { formatPercent, formatPrice } from "@/lib/formatters";
-import type { DcaPlanResponse } from "@/lib/types";
+import type { DcaPlanResponse, PortfolioPositionItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const LS_KEY = "finscope_dca_prefs_v1";
 
 interface DcaAssistantCardProps {
   refreshSignal?: number;
+  positions?: PortfolioPositionItem[];
 }
 
-export function DcaAssistantCard({ refreshSignal = 0 }: DcaAssistantCardProps) {
+export function DcaAssistantCard({ refreshSignal = 0, positions = [] }: DcaAssistantCardProps) {
   const [cashKind, setCashKind] = useState<"monthly" | "lump">("monthly");
   const [amountEur, setAmountEur] = useState<number>(400);
   const [etfTargetPct, setEtfTargetPct] = useState<number>(70);
@@ -347,13 +348,38 @@ export function DcaAssistantCard({ refreshSignal = 0 }: DcaAssistantCardProps) {
                     <p className="text-xs text-slate-500 dark:text-slate-400">{line.reason}</p>
                   </div>
 
-                  <div className="flex items-baseline gap-2 sm:text-right shrink-0">
-                    <span className="text-base font-bold tabular-nums text-slate-900 dark:text-white">
-                      {formatPrice(line.amount_eur, "EUR", 2)}
-                    </span>
-                    <span className="text-xs font-medium tabular-nums text-slate-400">
-                      ({formatPercent(line.share_pct)})
-                    </span>
+                  <div className="flex flex-col sm:items-end shrink-0">
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-base font-bold tabular-nums text-slate-900 dark:text-white">
+                        {formatPrice(line.amount_eur, "EUR", 2)}
+                      </span>
+                      <span className="text-xs font-medium tabular-nums text-slate-400">
+                        ({formatPercent(line.share_pct)})
+                      </span>
+                    </div>
+                    {line.envelope === "PEA" && (() => {
+                      const pos = positions.find(
+                        (p) => p.ticker.toUpperCase() === line.ticker.toUpperCase()
+                      );
+                      const unitPriceEur = pos
+                        ? pos.asset_currency?.toUpperCase() === "EUR" &&
+                          pos.current_price != null &&
+                          pos.current_price > 0
+                          ? pos.current_price
+                          : pos.quantity != null && pos.quantity > 0 && pos.current_value_eur > 0
+                            ? pos.current_value_eur / pos.quantity
+                            : null
+                        : null;
+                      if (!unitPriceEur || unitPriceEur <= 0) return null;
+                      const wholeParts = Math.floor(line.amount_eur / unitPriceEur);
+                      return (
+                        <span className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                          {wholeParts >= 1
+                            ? `≈ ${wholeParts} ${wholeParts > 1 ? "parts" : "part"} à ${formatPrice(unitPriceEur, "EUR", 2)}`
+                            : `< 1 part (cours : ${formatPrice(unitPriceEur, "EUR", 2)})`}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
               ))}
