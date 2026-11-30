@@ -447,7 +447,7 @@ def test_european_stock_fallbacks_ev_ebitda_dividend_forward_pe_and_growth():
         "estimates": {"eps": {"0y": {"avg": 3.04, "growth": 0.18}, "+1y": {"avg": 3.00, "growth": -0.013}}},
     }
     m_bsx = extract_equity_metrics(bsx_quote, bsx_funds)
-    assert m_bsx["forward_eps_growth"] == -0.013
+    assert m_bsx["forward_eps_growth"] == -0.0132
 
     # +1y avg vs 0y avg fallback when growth column is missing
     avg_only_funds = {

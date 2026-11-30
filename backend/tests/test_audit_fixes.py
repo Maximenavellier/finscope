@@ -152,3 +152,112 @@ def test_past_ex_dividend_date_projects_forward_to_upcoming_date():
     assert _project_upcoming_ex_div_date(too_old, "US", today_dt=today) is None
 
 
+def test_extract_forward_growth_prefers_avg_ratio_with_abs_denom_and_falls_back():
+    from app.services.scoring_engine import _extract_forward_growth
+
+    estimates = {
+        "eps": {
+            "0y": {"avg": 10.0, "growth": 0.15},
+            "+1y": {"avg": 12.0, "growth": 0.19},
+        },
+        "revenue": {
+            "0y": {"avg": None, "growth": 0.05},
+            "+1y": {"avg": None, "growth": -0.025},
+        },
+    }
+    assert _extract_forward_growth(estimates, "eps") == 0.2
+    assert _extract_forward_growth(estimates, "revenue") == -0.025
+
+    neg_base = {
+        "eps": {
+            "0y": {"avg": -2.0},
+            "+1y": {"avg": -1.0},
+        }
+    }
+    assert _extract_forward_growth(neg_base, "eps") == 0.5
+
+
+def test_growth_stabilisation_guard_prevents_false_acceleration():
+    from app.services.scoring_engine import score_equity
+
+    quote = {"sector": "Consumer Cyclical", "price": 75.0, "pe": 25.0, "forward_pe": 22.0}
+    # 3Y revenue CAGR ~ -3.2%, 1Y revenue growth ~ +0.2% (delta > +3%, but 1Y < +5%)
+    fundamentals = {
+        "annual": [
+            {"fiscal_year": 2022, "revenue": 110.0, "eps": 3.5, "free_cash_flow": 4.0},
+            {"fiscal_year": 2023, "revenue": 105.0, "eps": 3.0, "free_cash_flow": 3.5},
+            {"fiscal_year": 2024, "revenue": 99.8, "eps": 2.5, "free_cash_flow": 3.0},
+            {"fiscal_year": 2025, "revenue": 100.0, "eps": 2.51, "free_cash_flow": 3.0},
+        ],
+        "estimates": {},
+        "historical_multiples": [],
+    }
+    res = score_equity(quote, fundamentals)
+    assert res["growth_trend"] == "Stabilisation"
+
+
+def test_solidity_potential_duo_and_decline_circuit_breaker():
+    from app.services.scoring_engine import score_equity
+
+    base_quote = {
+        "sector": "Technology",
+        "price": 100.0,
+        "pe": 20.0,
+        "forward_pe": 18.0,
+        "gross_margin": 0.70,
+        "op_margin": 0.30,
+        "net_margin": 0.25,
+        "roe": 0.28,
+        "current_ratio_info": 2.2,
+    }
+    base_annual = [
+        {"fiscal_year": 2022, "revenue": 100.0, "eps": 3.0, "free_cash_flow": 30.0, "net_debt_ebitda": -0.5, "debt_to_equity": 0.2, "roic": 0.22, "fcf_conversion": 1.0},
+        {"fiscal_year": 2023, "revenue": 115.0, "eps": 3.6, "free_cash_flow": 35.0, "net_debt_ebitda": -0.5, "debt_to_equity": 0.2, "roic": 0.22, "fcf_conversion": 1.0},
+        {"fiscal_year": 2024, "revenue": 132.0, "eps": 4.3, "free_cash_flow": 41.0, "net_debt_ebitda": -0.5, "debt_to_equity": 0.2, "roic": 0.22, "fcf_conversion": 1.0},
+        {"fiscal_year": 2025, "revenue": 152.0, "eps": 5.0, "free_cash_flow": 48.0, "net_debt_ebitda": -0.5, "debt_to_equity": 0.2, "roic": 0.22, "fcf_conversion": 1.0},
+    ]
+
+    pos = score_equity(
+        base_quote,
+        {
+            "annual": base_annual,
+            "estimates": {
+                "eps": {"0y": {"avg": 5.0}, "+1y": {"avg": 5.6}},
+                "revenue": {"0y": {"avg": 152.0}, "+1y": {"avg": 170.0}},
+            },
+            "historical_multiples": [],
+        },
+    )
+    assert pos["decline_penalty_applied"] is False
+    expected_solidity = round(pos["quality"]["score"] * 0.60 + pos["health"]["score"] * 0.40, 1)
+    expected_potential = round(pos["valuation"]["score"] * 0.50 + pos["growth"]["score"] * 0.50, 1)
+    assert pos["solidity"]["score"] == expected_solidity
+    assert pos["potential"]["score"] == expected_potential
+    assert pos["potential"]["score"] > 45.0
+
+    neg = score_equity(
+        base_quote,
+        {
+            "annual": base_annual,
+            "estimates": {
+                "eps": {"0y": {"avg": 5.0}, "+1y": {"avg": 4.8}},
+                "revenue": {"0y": {"avg": 152.0}, "+1y": {"avg": 150.0}},
+            },
+            "historical_multiples": [],
+        },
+    )
+    assert neg["decline_penalty_applied"] is True
+    assert neg["potential"]["score"] <= 45.0
+    assert "Malus prévisions en baisse" in neg["global"]["explanation"]
+    assert "Malus prévisions en baisse" in (neg["decline_penalty_reason"] or "")
+    unpenalized_global = round(
+        neg["valuation"]["score"] * 0.25
+        + neg["growth"]["score"] * 0.25
+        + neg["quality"]["score"] * 0.30
+        + neg["health"]["score"] * 0.20,
+        1,
+    )
+    assert neg["global"]["score"] == round(max(0.0, unpenalized_global - 10.0), 1)
+
+
+

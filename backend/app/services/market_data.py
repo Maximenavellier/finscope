@@ -2177,6 +2177,19 @@ class MarketDataService:
             cached = cache_service.get(db, cache_key)
             if cached is not None:
                 payload = dict(cached.payload)
+                est_cached = payload.get("estimates") if isinstance(payload.get("estimates"), dict) else {}
+                if (
+                    payload.get("available")
+                    and payload.get("reason") != "ETF"
+                    and (not est_cached.get("eps") or not est_cached.get("revenue"))
+                ):
+                    try:
+                        fresh_est = self._extract_analyst_estimates(yf.Ticker(sym))
+                        if fresh_est:
+                            payload["estimates"] = {**est_cached, **fresh_est}
+                            cache_service.set(db, cache_key, "fundamentals", payload)
+                    except Exception as exc:
+                        logger.debug("Estimates backfill skipped for %s: %s", sym, exc)
                 payload["updated_at"] = cached.updated_at.isoformat()
                 payload["is_stale"] = cached.is_stale
                 return payload
@@ -2699,37 +2712,36 @@ class MarketDataService:
     @staticmethod
     def _extract_analyst_estimates(tk: Any) -> dict[str, Any]:
         estimates: dict[str, Any] = {}
-        try:
-            rev_est = tk.revenue_estimate
-            if rev_est is not None and not rev_est.empty:
-                rev_map = {}
-                for period_key in rev_est.index:
-                    row = rev_est.loc[period_key]
-                    rev_map[str(period_key)] = {
-                        "avg": safe_float(row.get("avg")),
-                        "low": safe_float(row.get("low")),
-                        "high": safe_float(row.get("high")),
-                        "growth": safe_float(row.get("growth")),
-                    }
-                estimates["revenue"] = rev_map
-        except Exception:
-            pass
+
+        def _parse_estimate_df(df: Any) -> dict[str, dict[str, Optional[float]]]:
+            parsed: dict[str, dict[str, Optional[float]]] = {}
+            if df is None or getattr(df, "empty", True):
+                return parsed
+            col_lookup = {str(c).strip().lower(): c for c in df.columns}
+            for period_key in df.index:
+                norm_key = str(period_key).strip().lower()
+                row = df.loc[period_key]
+                parsed[norm_key] = {
+                    "avg": safe_float(row.get(col_lookup.get("avg", "avg"))),
+                    "low": safe_float(row.get(col_lookup.get("low", "low"))),
+                    "high": safe_float(row.get(col_lookup.get("high", "high"))),
+                    "growth": safe_float(row.get(col_lookup.get("growth", "growth"))),
+                }
+            return parsed
 
         try:
-            eps_est = tk.earnings_estimate
-            if eps_est is not None and not eps_est.empty:
-                eps_map = {}
-                for period_key in eps_est.index:
-                    row = eps_est.loc[period_key]
-                    eps_map[str(period_key)] = {
-                        "avg": safe_float(row.get("avg")),
-                        "low": safe_float(row.get("low")),
-                        "high": safe_float(row.get("high")),
-                        "growth": safe_float(row.get("growth")),
-                    }
+            rev_map = _parse_estimate_df(tk.revenue_estimate)
+            if rev_map:
+                estimates["revenue"] = rev_map
+        except Exception as exc:
+            logger.debug("Failed extracting revenue_estimate: %s", exc)
+
+        try:
+            eps_map = _parse_estimate_df(tk.earnings_estimate)
+            if eps_map:
                 estimates["eps"] = eps_map
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Failed extracting earnings_estimate: %s", exc)
 
         return estimates
 

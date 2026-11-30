@@ -271,6 +271,10 @@ export interface ScoresBundle {
   growth: ScorePillar;
   quality: ScorePillar;
   health: ScorePillar;
+  solidity?: ScorePillar | null;
+  potential?: ScorePillar | null;
+  decline_penalty_applied?: boolean;
+  decline_penalty_reason?: string | null;
   summary_badge: string;
   summary_tone: SemanticTone | string;
   valuation_verdict: string;

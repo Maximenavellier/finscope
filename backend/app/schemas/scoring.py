@@ -40,6 +40,10 @@ class ScoresBundle(BaseModel):
     growth: ScorePillar
     quality: ScorePillar
     health: ScorePillar
+    solidity: Optional[ScorePillar] = None
+    potential: Optional[ScorePillar] = None
+    decline_penalty_applied: bool = False
+    decline_penalty_reason: Optional[str] = None
     summary_badge: str
     summary_tone: str
     valuation_verdict: str

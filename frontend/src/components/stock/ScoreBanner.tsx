@@ -41,6 +41,16 @@ const PILLAR_TOOLTIPS: Record<string, { text: string; example: string }> = {
     example:
       "Exemple : Une pizzeria avec plus de cash en banque que de dettes (Dette nette/EBITDA négative) approche les 100/100. En gros, peut-elle encaisser une crise sans risquer la faillite ?",
   },
+  "Solidité": {
+    text: "Sous-score défensif combinant Qualité & Rentabilité (60 %) et Santé Financière (40 %).",
+    example:
+      "Exemple : Mesure la qualité intrinsèque du business et la robustesse du bilan, indépendamment du prix de l'action ou du cycle court terme.",
+  },
+  "Potentiel": {
+    text: "Sous-score prospectif combinant Valorisation (50 %) et Croissance (50 %). Plafonné à 45/100 si le CA ou le BPA prévu (+1A) est en baisse.",
+    example:
+      "Exemple : Mesure l'attractivité du point d'entrée et le moteur de croissance futur pour les 12 à 36 prochains mois.",
+  },
   "Note Globale ETF": {
     text: "Synthèse sur 100 pondérant les frais courants TER (30 %), la performance annualisée (30 %), l'encours AUM (20 %) et le risque/drawdown (20 %).",
     example:
@@ -138,6 +148,38 @@ function CircularGauge({ pillar, featured = false, tooltipText, tooltipExample }
   );
 }
 
+function CompactSubScorePill({
+  pillar,
+  tooltipText,
+  tooltipExample,
+}: {
+  pillar: ScorePillar;
+  tooltipText?: string;
+  tooltipExample?: string;
+}) {
+  const score = isValidNumber(pillar.score) ? pillar.score : null;
+  const tone = getToneClasses(pillar.tone);
+  const fallbackTip = PILLAR_TOOLTIPS[pillar.label];
+  const tipText = tooltipText ?? fallbackTip?.text;
+  const tipExample = tooltipExample ?? fallbackTip?.example;
+
+  return (
+    <div
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium",
+        tone.border,
+        tone.bg
+      )}
+    >
+      <span className="text-slate-700 dark:text-slate-200">{pillar.label}</span>
+      <span className={cn("font-bold tabular-nums", score !== null ? tone.text : "text-slate-400")}>
+        {score !== null ? `${Math.round(score)}/100` : "—"}
+      </span>
+      {tipText && <InfoTooltip text={tipText} example={tipExample} />}
+    </div>
+  );
+}
+
 export function ScoreBanner({ scores, currency }: { scores: ScoresBundle; currency?: string | null }) {
   const { formatDisplayCompact } = useDisplayCurrency();
   const badgeVariant =
@@ -146,6 +188,16 @@ export function ScoreBanner({ scores, currency }: { scores: ScoresBundle; curren
       : scores.summary_tone === "coral"
         ? "coral"
         : "amber";
+
+  const globalTooltipText =
+    scores.mode === "EQUITY" && scores.decline_penalty_applied
+      ? `${PILLAR_TOOLTIPS["Note Globale"].text} Malus prévisions en baisse (-10 pts) : ${formatFrDecimals(scores.decline_penalty_reason)}.`
+      : undefined;
+
+  const potentialTooltipText =
+    scores.mode === "EQUITY" && scores.decline_penalty_applied
+      ? `${PILLAR_TOOLTIPS["Potentiel"].text} Actif : ${formatFrDecimals(scores.decline_penalty_reason)}.`
+      : undefined;
 
   return (
     <Card>
@@ -158,6 +210,21 @@ export function ScoreBanner({ scores, currency }: { scores: ScoresBundle; curren
             <Badge variant={badgeVariant} className="font-semibold">
               {scores.summary_badge}
             </Badge>
+            {scores.mode === "EQUITY" && scores.solidity && (
+              <CompactSubScorePill pillar={scores.solidity} />
+            )}
+            {scores.mode === "EQUITY" && scores.potential && (
+              <CompactSubScorePill pillar={scores.potential} tooltipText={potentialTooltipText} />
+            )}
+            {scores.mode === "EQUITY" && scores.decline_penalty_applied && (
+              <Badge
+                variant="coral"
+                className="font-semibold"
+                title={formatFrDecimals(scores.decline_penalty_reason)}
+              >
+                Malus prévisions en baisse (-10)
+              </Badge>
+            )}
             {scores.mode === "EQUITY" && scores.cycle_peak_warning && (
               <Badge
                 variant="amber"
@@ -180,7 +247,7 @@ export function ScoreBanner({ scores, currency }: { scores: ScoresBundle; curren
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <CircularGauge pillar={scores.global} featured />
+          <CircularGauge pillar={scores.global} featured tooltipText={globalTooltipText} />
           <CircularGauge pillar={scores.valuation} />
           <CircularGauge pillar={scores.growth} />
           <CircularGauge pillar={scores.quality} />

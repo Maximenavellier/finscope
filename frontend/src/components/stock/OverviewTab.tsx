@@ -116,9 +116,16 @@ export function OverviewTab({
         {
           label: "Croissance BPA prév. (Forward)",
           value: formatPercent(m.forward_eps_growth, { isDecimal: true, signed: true }),
-          tooltip: "Croissance annuelle estimée du bénéfice par action (consensus analystes N+1 vs N, base homogène Non-GAAP).",
+          tooltip: "Croissance annuelle estimée du bénéfice par action (consensus analystes N+1 vs N).",
           example:
             "Exemple : Les analystes prévoient que le bénéfice par action passe de 5 € cette année à 6 € l'an prochain (+20 %). En gros, c'est le carburant attendu pour faire monter le cours dans les 12 prochains mois.",
+        },
+        {
+          label: "Croissance CA prév. (Forward)",
+          value: formatPercent(m.forward_rev_growth, { isDecimal: true, signed: true }),
+          tooltip: "Croissance annuelle estimée du chiffre d'affaires (consensus analystes N+1 vs N).",
+          example:
+            "Exemple : Les analystes attendent une hausse des ventes de +10 % l'an prochain. En gros, est-ce que le chiffre d'affaires est attendu en hausse ou en baisse ?",
         },
       ],
     },

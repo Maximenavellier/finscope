@@ -376,31 +376,33 @@ def _extract_forward_growth(
 ) -> Optional[float]:
     """Extract consensus forward growth (decimal) strictly from analyst estimates (+1y vs 0y).
 
-    For EPS, compares Non-GAAP +1y estimate to Non-GAAP 0y estimate (or uses the +1y growth column
-    directly). Never compares Non-GAAP forward estimates to GAAP trailing actuals.
+    Computes (avg_+1y - avg_0y) / abs(avg_0y) first, then falls back to the +1y growth column.
+    Never compares Non-GAAP forward estimates to GAAP trailing actuals.
     """
     bucket = estimates.get(metric_key) if isinstance(estimates, dict) else None
     if not isinstance(bucket, dict) or not bucket:
         return None
 
-    # 1. Direct +1y consensus growth column (Non-GAAP vs Non-GAAP for EPS)
-    row_1y = bucket.get("+1y")
+    norm_bucket = {str(k).strip().lower(): v for k, v in bucket.items() if isinstance(v, dict)}
+
+    # 1. Compute (avg_+1y - avg_0y) / abs(avg_0y) from the same analyst estimate table
+    avg_0y = safe_float((norm_bucket.get("0y") or {}).get("avg"))
+    avg_1y = safe_float((norm_bucket.get("+1y") or {}).get("avg"))
+    if avg_0y is not None and avg_0y != 0 and avg_1y is not None:
+        g = (avg_1y - avg_0y) / abs(avg_0y)
+        if -0.90 <= g <= 3.0:
+            return round(g, 4)
+
+    # 2. Fallback: direct +1y consensus growth column
+    row_1y = norm_bucket.get("+1y")
     if isinstance(row_1y, dict):
         g_1y = safe_float(row_1y.get("growth"))
         if g_1y is not None and -0.90 <= g_1y <= 3.0:
             return round(g_1y, 4)
 
-    # 2. Compute +1y avg vs 0y avg (both from the same analyst estimate table)
-    avg_0y = safe_float((bucket.get("0y") or {}).get("avg"))
-    avg_1y = safe_float((bucket.get("+1y") or {}).get("avg"))
-    if avg_0y is not None and avg_0y > 0 and avg_1y is not None:
-        g = compute_percent_change(avg_0y, avg_1y)
-        if g is not None and -0.90 <= g <= 3.0:
-            return round(g, 4)
-
     # 3. For revenue only (no GAAP/Non-GAAP mismatch), allow 0y growth if +1y is absent
     if metric_key == "revenue":
-        row_0y = bucket.get("0y")
+        row_0y = norm_bucket.get("0y")
         if isinstance(row_0y, dict):
             g_0y = safe_float(row_0y.get("growth"))
             if g_0y is not None and -0.90 <= g_0y <= 3.0:
@@ -835,6 +837,7 @@ def score_equity(
     )
 
     deltas: list[float] = []
+    g1_values: list[float] = []
     for k1, k3, k5 in (
         ("rev_growth_1y", "rev_growth_3y", "rev_growth_5y"),
         ("eps_growth_1y", "eps_growth_3y", "eps_growth_5y"),
@@ -843,16 +846,23 @@ def score_equity(
         glong = _first_not_none(m.get(k3), m.get(k5))
         if g1 is not None and glong is not None:
             deltas.append(g1 - glong)
+            g1_values.append(g1)
 
     growth_trend = "Stable"
     dyn_score: Optional[float] = None
     bonus = 0.0
     if deltas:
         avg_delta = sum(deltas) / len(deltas)
+        avg_g1 = sum(g1_values) / len(g1_values)
         if avg_delta >= 0.03:
-            growth_trend = "Accélération"
-            dyn_score = min(100.0, 75.0 + avg_delta * 250.0)
-            bonus = min(6.0, avg_delta * 60.0)
+            if avg_g1 >= 0.05:
+                growth_trend = "Accélération"
+                dyn_score = min(100.0, 75.0 + avg_delta * 250.0)
+                bonus = min(6.0, avg_delta * 60.0)
+            else:
+                growth_trend = "Stabilisation"
+                dyn_score = 45.0
+                bonus = 0.0
         elif avg_delta <= -0.03:
             growth_trend = "Ralentissement"
             dyn_score = max(5.0, 45.0 + avg_delta * 250.0)
@@ -919,9 +929,44 @@ def score_equity(
         else:
             health_expl = "Structure financière (dette / liquidité)"
 
-    # 5. Note Globale /100
+    # 5. Note Globale /100 + Duo Solidité / Potentiel + Coupe-circuit déclin
     global_score = weighted_average(
         [(val_score, 0.25), (growth_score, 0.25), (quality_score, 0.30), (health_score, 0.20)]
+    )
+    solidity_score = weighted_average([(quality_score, 0.60), (health_score, 0.40)])
+    potential_score = weighted_average([(val_score, 0.50), (growth_score, 0.50)])
+
+    fwd_rev_g = m.get("forward_rev_growth")
+    fwd_eps_g = m.get("forward_eps_growth")
+    decline_reasons: list[str] = []
+    if fwd_rev_g is not None and fwd_rev_g < 0.0:
+        decline_reasons.append(f"CA prév. +1A {fwd_rev_g * 100:+.1f} %")
+    if fwd_eps_g is not None and fwd_eps_g < 0.0:
+        decline_reasons.append(f"BPA prév. +1A {fwd_eps_g * 100:+.1f} %")
+    decline_penalty_applied = len(decline_reasons) > 0
+    decline_penalty_reason: Optional[str] = None
+
+    if decline_penalty_applied:
+        if potential_score is not None:
+            potential_score = round(min(45.0, potential_score), 1)
+        if global_score is not None:
+            global_score = round(max(0.0, global_score - 10.0), 1)
+        decline_penalty_reason = (
+            "Malus prévisions en baisse (-10 pts Note Globale, Potentiel plafonné à 45/100 : "
+            + ", ".join(decline_reasons)
+            + ")"
+        )
+
+    global_expl = (
+        "Moyenne pondérée (25% Valo, 25% Croissance, 30% Qualité, 20% Santé) · Malus prévisions en baisse (-10 pts)"
+        if decline_penalty_applied
+        else "Moyenne pondérée (25% Valo, 25% Croissance, 30% Qualité, 20% Santé)"
+    )
+    solidity_expl = "60% Qualité · 40% Santé"
+    potential_expl = (
+        "50% Valo · 50% Croissance (plafonné à 45 : prévisions en baisse)"
+        if decline_penalty_applied
+        else "50% Valo · 50% Croissance"
     )
 
     # Cycle-peak warning badge (non-destructive: does NOT overwrite the score)
@@ -975,7 +1020,7 @@ def score_equity(
                 "score": global_score,
                 "label": "Note Globale",
                 "tone": score_tone(global_score),
-                "explanation": "Moyenne pondérée (25% Valo, 25% Croissance, 30% Qualité, 20% Santé)",
+                "explanation": global_expl,
             },
             "valuation": {
                 "score": val_score,
@@ -1001,6 +1046,20 @@ def score_equity(
                 "tone": score_tone(health_score),
                 "explanation": health_expl,
             },
+            "solidity": {
+                "score": solidity_score,
+                "label": "Solidité",
+                "tone": score_tone(solidity_score),
+                "explanation": solidity_expl,
+            },
+            "potential": {
+                "score": potential_score,
+                "label": "Potentiel",
+                "tone": score_tone(potential_score),
+                "explanation": potential_expl,
+            },
+            "decline_penalty_applied": decline_penalty_applied,
+            "decline_penalty_reason": decline_penalty_reason,
             "summary_badge": badge,
             "summary_tone": badge_tone,
             "valuation_verdict": valuation_verdict,
@@ -1159,6 +1218,10 @@ def score_etf(quote: dict[str, Any], price_history_max: dict[str, Any]) -> dict[
                 "tone": score_tone(risk_score),
                 "explanation": risk_expl,
             },
+            "solidity": None,
+            "potential": None,
+            "decline_penalty_applied": False,
+            "decline_penalty_reason": None,
             "summary_badge": badge,
             "summary_tone": badge_tone,
             "valuation_verdict": fees_expl,
