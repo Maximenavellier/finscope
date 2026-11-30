@@ -116,9 +116,9 @@ export function OverviewTab({
         {
           label: "Croissance BPA prév. (Forward)",
           value: formatPercent(m.forward_eps_growth, { isDecimal: true, signed: true }),
-          tooltip: "Croissance annuelle estimée des bénéfices par action (consensus analystes ou implicite via PER prévisionnel).",
+          tooltip: "Croissance annuelle estimée du bénéfice par action (consensus analystes N+1 vs N, base homogène Non-GAAP).",
           example:
-            "Exemple : Les analystes prévoient que le bénéfice par action passe de 5 € à 6 € l'an prochain (+20 %). En gros, c'est le carburant attendu pour faire monter le cours dans les 12 prochains mois.",
+            "Exemple : Les analystes prévoient que le bénéfice par action passe de 5 € cette année à 6 € l'an prochain (+20 %). En gros, c'est le carburant attendu pour faire monter le cours dans les 12 prochains mois.",
         },
       ],
     },

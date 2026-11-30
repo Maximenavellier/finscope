@@ -373,40 +373,39 @@ def _extract_growth_horizons(
 def _extract_forward_growth(
     estimates: dict[str, Any],
     metric_key: str,
-    latest_actual: Optional[float] = None,
 ) -> Optional[float]:
-    """Extract consensus forward growth (decimal) from fundamentals['estimates'][metric_key]."""
+    """Extract consensus forward growth (decimal) strictly from analyst estimates (+1y vs 0y).
+
+    For EPS, compares Non-GAAP +1y estimate to Non-GAAP 0y estimate (or uses the +1y growth column
+    directly). Never compares Non-GAAP forward estimates to GAAP trailing actuals.
+    """
     bucket = estimates.get(metric_key) if isinstance(estimates, dict) else None
     if not isinstance(bucket, dict) or not bucket:
         return None
 
-    candidates: list[float] = []
-    for period_key in ("+1y", "0y"):
-        row = bucket.get(period_key)
-        if not isinstance(row, dict):
-            continue
-        g = safe_float(row.get("growth"))
-        if g is not None and -0.90 <= g <= 3.0:
-            candidates.append(g)
+    # 1. Direct +1y consensus growth column (Non-GAAP vs Non-GAAP for EPS)
+    row_1y = bucket.get("+1y")
+    if isinstance(row_1y, dict):
+        g_1y = safe_float(row_1y.get("growth"))
+        if g_1y is not None and -0.90 <= g_1y <= 3.0:
+            return round(g_1y, 4)
 
-    if candidates:
-        return round(sum(candidates) / len(candidates), 4)
-
-    # Fallback: derive YoY growth from avg estimates (+1y vs 0y, +1y vs latest actual, or 0y vs latest actual)
+    # 2. Compute +1y avg vs 0y avg (both from the same analyst estimate table)
     avg_0y = safe_float((bucket.get("0y") or {}).get("avg"))
     avg_1y = safe_float((bucket.get("+1y") or {}).get("avg"))
     if avg_0y is not None and avg_0y > 0 and avg_1y is not None:
         g = compute_percent_change(avg_0y, avg_1y)
         if g is not None and -0.90 <= g <= 3.0:
             return round(g, 4)
-    if latest_actual is not None and latest_actual > 0 and avg_1y is not None:
-        g = compute_percent_change(latest_actual, avg_1y)
-        if g is not None and -0.90 <= g <= 3.0:
-            return round(g, 4)
-    if latest_actual is not None and latest_actual > 0 and avg_0y is not None:
-        g = compute_percent_change(latest_actual, avg_0y)
-        if g is not None and -0.90 <= g <= 3.0:
-            return round(g, 4)
+
+    # 3. For revenue only (no GAAP/Non-GAAP mismatch), allow 0y growth if +1y is absent
+    if metric_key == "revenue":
+        row_0y = bucket.get("0y")
+        if isinstance(row_0y, dict):
+            g_0y = safe_float(row_0y.get("growth"))
+            if g_0y is not None and -0.90 <= g_0y <= 3.0:
+                return round(g_0y, 4)
+
     return None
 
 
@@ -537,35 +536,12 @@ def extract_equity_metrics(quote: dict[str, Any], fundamentals: dict[str, Any]) 
     raw_peg = safe_float(quote.get("peg"))
     peg = raw_peg if (raw_peg is not None and raw_peg > 0) else None
 
-    # Forward EPS growth fallbacks:
-    # 1. Explicit quote.forward_eps_growth
-    # 2. Analyst estimates (N+1 / 0y growth or avg vs current EPS)
-    # 3. forward_eps vs current EPS
-    # 4. Implied from PE / Forward PE - 1
-    # 5. Deduced from PE / PEG (or Forward PE / PEG)
+    # Forward EPS growth: strictly from analyst earnings_estimate (+1y growth or +1y avg vs 0y avg).
+    # Never compare Non-GAAP forwardEps to GAAP trailingEps (nor PE / forwardPE) to avoid distorted growth.
     forward_eps_growth = _first_not_none(
         quote.get("forward_eps_growth"),
-        _extract_forward_growth(estimates, "eps", eps_current),
+        _extract_forward_growth(estimates, "eps"),
     )
-    if (
-        forward_eps_growth is None
-        and forward_eps is not None
-        and eps_current is not None
-        and eps_current > 0
-    ):
-        g_fe = compute_percent_change(eps_current, forward_eps)
-        if g_fe is not None and -0.80 <= g_fe <= 2.0:
-            forward_eps_growth = round(g_fe, 4)
-    if forward_eps_growth is None and pe is not None and pe > 0 and forward_pe is not None and forward_pe > 0:
-        implied_g = (pe / forward_pe) - 1.0
-        if -0.80 <= implied_g <= 2.0:
-            forward_eps_growth = round(implied_g, 4)
-    if forward_eps_growth is None and peg is not None and peg > 0:
-        ref_pe = _first_not_none(forward_pe, pe)
-        if ref_pe is not None and ref_pe > 0:
-            peg_implied_g = (ref_pe / peg) / 100.0
-            if 0.005 <= peg_implied_g <= 2.0:
-                forward_eps_growth = round(peg_implied_g, 4)
 
     # Final Forward P/E fallback: PE / (1 + forward_eps_growth) when forward_pe is still missing
     if (
@@ -581,7 +557,7 @@ def extract_equity_metrics(quote: dict[str, Any], fundamentals: dict[str, Any]) 
 
     forward_rev_growth = _first_not_none(
         quote.get("forward_rev_growth"),
-        _extract_forward_growth(estimates, "revenue", _first_not_none(ttm.get("revenue"), latest.get("revenue"))),
+        _extract_forward_growth(estimates, "revenue"),
     )
 
     if peg is None and forward_pe is not None and forward_pe > 0:

@@ -280,7 +280,7 @@ def test_forward_metrics_and_peg_priority():
     garp_res = score_equity(garp_quote, garp_funds)
     slow_res = score_equity(slow_quote, slow_funds)
 
-    assert garp_res["metrics"]["forward_eps_growth"] == 0.24
+    assert garp_res["metrics"]["forward_eps_growth"] == 0.26
     assert garp_res["metrics"]["peg"] <= 1.2
     assert garp_res["valuation"]["score"] >= 75.0
     assert garp_res["valuation"]["score"] > slow_res["valuation"]["score"] + 35.0
@@ -429,22 +429,33 @@ def test_european_stock_fallbacks_ev_ebitda_dividend_forward_pe_and_growth():
     m = extract_equity_metrics(eu_quote, eu_funds)
     assert m["forward_pe"] == 20.0  # 220 / 11
     assert m["ev_ebitda"] == 15.0  # (125 + 15 - 5) / 9
-    assert m["forward_eps_growth"] == 0.25  # (11 - 8.8) / 8.8
-    assert m["peg"] == 0.8  # 20 / 25
+    # No earnings_estimate -> forward_eps_growth must remain None (never hybrid forwardEps vs GAAP trailingEps)
+    assert m["forward_eps_growth"] is None
 
-    # 4. Forward EPS growth deduced from PE / PEG when forward_pe and estimates are absent
-    #    AND final Forward P/E fallback: PE / (1 + forward_eps_growth)
-    peg_only_quote = {
-        "ticker": "EUPEG.PA",
-        "sector": "Industrials",
+    # 4. BSX-like case: Non-GAAP +1y vs 0y estimate (-1.3%) must NOT be polluted by PE/forwardPE or trailingEps
+    bsx_quote = {
+        "ticker": "BSX",
+        "sector": "Healthcare",
         "price": 100.0,
-        "pe": 24.0,
-        "forward_pe": None,
-        "peg": 1.2,
+        "pe": 45.0,
+        "forward_pe": 32.0,
+        "forward_eps": 3.12,
     }
-    m_peg = extract_equity_metrics(peg_only_quote, {"available": True, "annual": []})
-    assert m_peg["forward_eps_growth"] == 0.2  # (24 / 1.2) / 100 = 20%
-    assert m_peg["forward_pe"] == 20.0  # 24.0 / (1 + 0.20)
+    bsx_funds = {
+        "available": True,
+        "annual": [{"period_end": "2025-12-31", "fiscal_year": 2025, "eps": 2.22}],
+        "estimates": {"eps": {"0y": {"avg": 3.04, "growth": 0.18}, "+1y": {"avg": 3.00, "growth": -0.013}}},
+    }
+    m_bsx = extract_equity_metrics(bsx_quote, bsx_funds)
+    assert m_bsx["forward_eps_growth"] == -0.013
+
+    # +1y avg vs 0y avg fallback when growth column is missing
+    avg_only_funds = {
+        "available": True,
+        "annual": [{"period_end": "2025-12-31", "fiscal_year": 2025, "eps": 2.0}],
+        "estimates": {"eps": {"0y": {"avg": 3.00}, "+1y": {"avg": 3.30}}},
+    }
+    assert extract_equity_metrics(bsx_quote, avg_only_funds)["forward_eps_growth"] == 0.1
 
     # Explicit Schneider-like case: PE 30.0x + forward EPS growth +25.1% -> Forward P/E ~23.98x
     su_quote = {"ticker": "SU.PA", "sector": "Industrials", "price": 240.0, "pe": 30.0, "forward_pe": None}
