@@ -420,6 +420,7 @@ def test_european_stock_fallbacks_ev_ebitda_dividend_forward_pe_and_growth():
     assert m["peg"] == 0.8  # 20 / 25
 
     # 4. Forward EPS growth deduced from PE / PEG when forward_pe and estimates are absent
+    #    AND final Forward P/E fallback: PE / (1 + forward_eps_growth)
     peg_only_quote = {
         "ticker": "EUPEG.PA",
         "sector": "Industrials",
@@ -430,6 +431,13 @@ def test_european_stock_fallbacks_ev_ebitda_dividend_forward_pe_and_growth():
     }
     m_peg = extract_equity_metrics(peg_only_quote, {"available": True, "annual": []})
     assert m_peg["forward_eps_growth"] == 0.2  # (24 / 1.2) / 100 = 20%
+    assert m_peg["forward_pe"] == 20.0  # 24.0 / (1 + 0.20)
+
+    # Explicit Schneider-like case: PE 30.0x + forward EPS growth +25.1% -> Forward P/E ~23.98x
+    su_quote = {"ticker": "SU.PA", "sector": "Industrials", "price": 240.0, "pe": 30.0, "forward_pe": None}
+    su_funds = {"available": True, "annual": [], "estimates": {"eps": {"+1y": {"growth": 0.251}}}}
+    m_su = extract_equity_metrics(su_quote, su_funds)
+    assert m_su["forward_pe"] == 23.98
 
     # 5. Proportional weight redistribution: missing forward_pe, peg, roic, fcf_conversion must not penalize
     sparse_eu_quote = {

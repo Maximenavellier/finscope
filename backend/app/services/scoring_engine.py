@@ -571,6 +571,18 @@ def extract_equity_metrics(quote: dict[str, Any], fundamentals: dict[str, Any]) 
             if 0.005 <= peg_implied_g <= 2.0:
                 forward_eps_growth = round(peg_implied_g, 4)
 
+    # Final Forward P/E fallback: PE / (1 + forward_eps_growth) when forward_pe is still missing
+    if (
+        (forward_pe is None or forward_pe <= 0)
+        and pe is not None
+        and pe > 0
+        and forward_eps_growth is not None
+        and (1.0 + forward_eps_growth) > 0.1
+    ):
+        computed_fpe = pe / (1.0 + forward_eps_growth)
+        if 0 < computed_fpe <= 250.0:
+            forward_pe = round(computed_fpe, 2)
+
     forward_rev_growth = _first_not_none(
         quote.get("forward_rev_growth"),
         _extract_forward_growth(estimates, "revenue", _first_not_none(ttm.get("revenue"), latest.get("revenue"))),
