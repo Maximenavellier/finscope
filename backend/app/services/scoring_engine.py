@@ -417,8 +417,8 @@ def detect_cycle_peak(
 ) -> tuple[bool, Optional[str], Optional[float]]:
     """Detect atypical peak-of-cycle margins vs 5Y median.
 
-    Triggers ONLY when current TTM net margin > 1.5x the 5-year median net margin,
-    so a single one-off bad year (e.g. Covid 2020) does not cause a false positive.
+    Triggers ONLY when current TTM net margin is BOTH > 2x the 5-year median net margin
+    AND at least +10 percentage points above that median.
     Returns (is_cycle_peak, reason_fr, net_margin_5y_median). Never alters the numerical score.
     """
     annual = fundamentals.get("annual") or []
@@ -452,14 +452,17 @@ def detect_cycle_peak(
         and cur_nm > 0
         and net_margin_5y_median is not None
         and net_margin_5y_median > 0
-        and cur_nm > 1.5 * net_margin_5y_median
+        and cur_nm > 2.0 * net_margin_5y_median
+        and (cur_nm - net_margin_5y_median) >= 0.10
     )
 
     if not is_margin_spike or cur_nm is None or net_margin_5y_median is None:
         return False, None, net_margin_5y_median
 
+    spread_pts = (cur_nm - net_margin_5y_median) * 100.0
     reason = (
-        f"Marge nette actuelle ({cur_nm * 100:.1f} %) > 1,5x sa médiane 5 ans ({net_margin_5y_median * 100:.1f} %)"
+        f"Marge nette actuelle ({cur_nm * 100:.1f} %) > 2x sa médiane 5 ans "
+        f"({net_margin_5y_median * 100:.1f} %, +{spread_pts:.1f} pts)"
     )
     return True, reason, net_margin_5y_median
 

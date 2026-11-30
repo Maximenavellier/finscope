@@ -288,8 +288,8 @@ def test_forward_metrics_and_peg_priority():
 
 
 def test_cycle_peak_warning_badge_non_destructive():
-    """Detect >1.5x 5Y median net margin without false positives from a single bad year (e.g. Covid 2020)."""
-    # Case 1: Genuine margin spike (> 1.5x 5Y median: median = 0.10, 1.5x = 0.15, current = 0.24)
+    """Detect >2x 5Y median AND >= +10 pts above 5Y median without false positives."""
+    # Case 1: Genuine extreme spike (median = 0.10, current = 0.24 -> > 2x AND +14 pts >= +10 pts)
     spike_quote = {"ticker": "CYC1", "sector": "Technology", "price": 100.0, "pe": 12.0, "forward_pe": 11.0, "net_margin": 0.24}
     spike_funds = {
         "available": True,
@@ -305,10 +305,40 @@ def test_cycle_peak_warning_badge_non_destructive():
     spike_res = score_equity(spike_quote, spike_funds)
     assert spike_res["cycle_peak_warning"] is True
     assert spike_res["cycle_peak_reason"] is not None
-    assert "médiane 5 ans" in spike_res["cycle_peak_reason"]
+    assert "2x" in spike_res["cycle_peak_reason"]
     assert spike_res["global"]["score"] is not None
 
-    # Case 2: One-off bad/loss year (Covid-style) -> 5Y median stays 0.14, current 0.16 <= 1.5*0.14 -> NO false positive
+    # Case 2: Normal margin expansion (10% -> 16%) -> NOT > 2x and only +6 pts -> NO warning
+    improve_quote = {"ticker": "IMPR", "sector": "Industrials", "price": 100.0, "pe": 18.0, "forward_pe": 16.0, "net_margin": 0.16}
+    improve_funds = {
+        "available": True,
+        "ttm": {"net_margin": 0.16},
+        "annual": [
+            {"period_end": "2021-12-31", "fiscal_year": 2021, "net_margin": 0.09},
+            {"period_end": "2022-12-31", "fiscal_year": 2022, "net_margin": 0.10},
+            {"period_end": "2023-12-31", "fiscal_year": 2023, "net_margin": 0.10},
+            {"period_end": "2024-12-31", "fiscal_year": 2024, "net_margin": 0.12},
+            {"period_end": "2025-12-31", "fiscal_year": 2025, "net_margin": 0.16},
+        ],
+    }
+    assert score_equity(improve_quote, improve_funds)["cycle_peak_warning"] is False
+
+    # Case 3: > 2x median (4% -> 10%) but only +6 pts (< +10 pts) -> NO warning
+    low_base_quote = {"ticker": "LOWB", "sector": "Consumer Cyclical", "price": 100.0, "pe": 16.0, "net_margin": 0.10}
+    low_base_funds = {
+        "available": True,
+        "ttm": {"net_margin": 0.10},
+        "annual": [
+            {"period_end": "2021-12-31", "fiscal_year": 2021, "net_margin": 0.03},
+            {"period_end": "2022-12-31", "fiscal_year": 2022, "net_margin": 0.04},
+            {"period_end": "2023-12-31", "fiscal_year": 2023, "net_margin": 0.04},
+            {"period_end": "2024-12-31", "fiscal_year": 2024, "net_margin": 0.05},
+            {"period_end": "2025-12-31", "fiscal_year": 2025, "net_margin": 0.10},
+        ],
+    }
+    assert score_equity(low_base_quote, low_base_funds)["cycle_peak_warning"] is False
+
+    # Case 4: One-off bad/loss year (Covid-style) -> 5Y median stays 0.14 -> NO false positive
     covid_quote = {"ticker": "COVID", "sector": "Industrials", "price": 100.0, "pe": 18.0, "forward_pe": 16.0, "net_margin": 0.16}
     covid_funds = {
         "available": True,
@@ -324,23 +354,6 @@ def test_cycle_peak_warning_badge_non_destructive():
     covid_res = score_equity(covid_quote, covid_funds)
     assert covid_res["cycle_peak_warning"] is False
     assert covid_res["cycle_peak_reason"] is None
-
-    # Case 3: Steady compounder -> no cycle peak warning
-    steady_quote = {"ticker": "STABLE", "sector": "Industrials", "price": 100.0, "pe": 18.0, "forward_pe": 16.0, "net_margin": 0.12}
-    steady_funds = {
-        "available": True,
-        "ttm": {"net_margin": 0.12},
-        "annual": [
-            {"period_end": "2021-12-31", "fiscal_year": 2021, "net_margin": 0.10, "net_income": 1.0e9, "revenue": 10e9},
-            {"period_end": "2022-12-31", "fiscal_year": 2022, "net_margin": 0.11, "net_income": 1.1e9, "revenue": 10e9},
-            {"period_end": "2023-12-31", "fiscal_year": 2023, "net_margin": 0.11, "net_income": 1.1e9, "revenue": 10e9},
-            {"period_end": "2024-12-31", "fiscal_year": 2024, "net_margin": 0.12, "net_income": 1.2e9, "revenue": 10e9},
-            {"period_end": "2025-12-31", "fiscal_year": 2025, "net_margin": 0.12, "net_income": 1.2e9, "revenue": 10e9},
-        ],
-    }
-    steady_res = score_equity(steady_quote, steady_funds)
-    assert steady_res["cycle_peak_warning"] is False
-    assert steady_res["cycle_peak_reason"] is None
 
 
 def test_european_stock_fallbacks_ev_ebitda_dividend_forward_pe_and_growth():
