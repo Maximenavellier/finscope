@@ -265,6 +265,7 @@ export function PortfolioPeriodicReturnsCard({
         (calcMode === "real" ? "Performance réelle (selon dates d'achat)" : "Backtest composition actuelle")
       } · Vert = objectif atteint · Bleu = positif · Rouge = négatif`}
       tooltip="Permet de suivre le rythme de vos gains période par période (par trimestre ou par année) pour repérer d'éventuels ralentissements ou accélérations par rapport à votre objectif annuel."
+      tooltipExample="Exemple : +4 % au T1, +6 % au T2, -1 % au T3, +5 % au T4 face au benchmark. En gros, tu vois tout de suite quels trimestres ou années ont porté (ou freiné) ta performance."
       option={compactOption}
       modalOption={modalOption}
       topControls={topControls}

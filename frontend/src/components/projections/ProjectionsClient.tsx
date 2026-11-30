@@ -519,6 +519,7 @@ export function ProjectionsClient() {
                     <span>Valeur Nette d&apos;impôts</span>
                     <InfoTooltip
                       text={`Impôts estimés appliqués uniquement sur les plus-values : ${peaTaxRatePct} % sur le PEA et ${ctoTaxRatePct} % sur le CTO.`}
+                      example="Exemple : Tu verses 100 000 € sur PEA et ton capital monte à 200 000 € (100 000 € de gains). L'impôt ne touche que les 100 000 € gagnés, jamais ton capital versé. En gros, c'est ce qu'il te reste vraiment net d'impôts si tu retires tout."
                     />
                   </div>
                   <p className="mt-1 text-lg font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
@@ -537,7 +538,10 @@ export function ProjectionsClient() {
                 <CardContent className="p-4">
                   <div className="flex items-center gap-1 text-[11px] font-medium text-slate-500">
                     <span>Rente mensuelle (règle 4 %)</span>
-                    <InfoTooltip text="Retrait sécurisé estimé de 4 %/an du capital net divisé par 12 mois." />
+                    <InfoTooltip
+                      text="Retrait sécurisé estimé de 4 %/an du capital net divisé par 12 mois."
+                      example="Exemple : Avec 300 000 € nets, 4 % par an = 12 000 €/an, soit 1 000 €/mois sans épuiser ton capital sur le long terme (règle des 4 %). En gros, c'est le complément de revenu mensuel que peut te verser ton patrimoine."
+                    />
                   </div>
                   <p className="mt-1 text-lg font-bold tabular-nums text-slate-900 dark:text-white">
                     {formatPrice(result.monthly_rent_4pct_net_eur, "EUR", 0)} / mois
@@ -558,6 +562,7 @@ export function ProjectionsClient() {
                 : `Plafond PEA 150 000 € non atteint sur ${horizonYears} ans`
             }
             tooltip="Simule la capitalisation mensuelle de votre PEA et CTO existants en basculant automatiquement tous les versements sur le CTO dès que les versements cumulés sur le PEA atteignent 150 000 €."
+            tooltipExample="Exemple : En versant 500 €/mois à +8 %/an pendant 20 ans, tes 120 000 € versés deviennent ~295 000 € grâce aux intérêts composés. En gros, tu vois l'effet boule de neige de ton épargne année après année."
             option={compactOption}
             modalOption={modalOption}
             chartClassName="h-72 sm:h-80"

@@ -117,7 +117,10 @@ export function FairValueCard({ fairValue, currency }: FairValueCardProps) {
         <div>
           <div className="flex items-center gap-1.5">
             <CardTitle>Calculateur de Prix Juste ({fairValue.horizon_years} ans)</CardTitle>
-            <InfoTooltip text="Projette le BPA ou le FCF par action sur 5 ans, applique un multiple de sortie puis actualise au taux de rendement exigé." />
+            <InfoTooltip
+              text="Projette le BPA ou le FCF par action sur 5 ans, applique un multiple de sortie puis actualise au taux de rendement exigé."
+              example="Exemple : La pizzeria gagne 5 €/action, grandit de +10 %/an pendant 5 ans (8,05 €) et se revend 18x (145 €). Actualisé à 10 %/an, son prix juste aujourd'hui est ~90 €. En gros, c'est le prix maximum à payer aujourd'hui pour obtenir le rendement que tu veux."
+            />
           </div>
           <CardDescription>
             Base : {baseLabel} ({formatPrice(convertAmount(fairValue.base_metric_per_share, currency), displayCur)})
@@ -168,7 +171,10 @@ export function FairValueCard({ fairValue, currency }: FairValueCardProps) {
               <div className="flex items-center justify-between text-xs font-medium">
                 <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300">
                   <span>Croissance attendue (% / an)</span>
-                  <InfoTooltip text="Taux de croissance annuel moyen estimé du BPA ou du FCF par action sur l'horizon de 5 ans." />
+                  <InfoTooltip
+                    text="Taux de croissance annuel moyen estimé du BPA ou du FCF par action sur l'horizon de 5 ans."
+                    example="Exemple : À +10 %/an pendant 5 ans, un bénéfice de 5 €/action passe à 8,05 €/action (+61 %). En gros, à quelle vitesse tu penses que les profits vont grossir chaque année."
+                  />
                 </span>
                 <span className="font-bold tabular-nums text-blue-600 dark:text-blue-400">
                   {growthPct.toFixed(1).replace(".", ",")} %
@@ -194,7 +200,10 @@ export function FairValueCard({ fairValue, currency }: FairValueCardProps) {
                   <span>
                     Multiple de sortie ({fairValue.metric_used === "FCF" ? "Cours / FCF" : "Cours / Bénéfice (PER)"})
                   </span>
-                  <InfoTooltip text="Multiple auquel vous estimez que le marché valorisera l'entreprise dans 5 ans." />
+                  <InfoTooltip
+                    text="Multiple auquel vous estimez que le marché valorisera l'entreprise dans 5 ans."
+                    example="Exemple : Si tu mets 18x et que le BPA atteint 8 € dans 5 ans, le cours estimé sera 8 × 18 = 144 €. En gros, combien d'années de bénéfices les acheteurs accepteront de payer dans 5 ans."
+                  />
                 </span>
                 <span className="font-bold tabular-nums text-blue-600 dark:text-blue-400">
                   {exitMultiple.toFixed(1).replace(".", ",")}x
@@ -218,7 +227,10 @@ export function FairValueCard({ fairValue, currency }: FairValueCardProps) {
               <div className="flex items-center justify-between text-xs font-medium">
                 <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300">
                   <span>Rendement exigé (% / an)</span>
-                  <InfoTooltip text="Rentabilité annuelle minimale attendue de votre investissement (taux d'actualisation)." />
+                  <InfoTooltip
+                    text="Rentabilité annuelle minimale attendue de votre investissement (taux d'actualisation)."
+                    example="Exemple : Si tu exiges 10 %/an, le calculateur baisse le prix juste aujourd'hui pour te garantir +10 % par an jusqu'au prix cible dans 5 ans. En gros, plus tu es exigeant, plus tu dois acheter bas."
+                  />
                 </span>
                 <span className="font-bold tabular-nums text-blue-600 dark:text-blue-400">
                   {requiredReturnPct.toFixed(1).replace(".", ",")} %

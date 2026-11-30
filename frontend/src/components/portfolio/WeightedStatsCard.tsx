@@ -226,7 +226,10 @@ export function WeightedStatsCard({
               <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                 Cash disponible (€)
               </span>
-              <InfoTooltip text="Espèces non investies sur vos comptes PEA/CTO. Ce montant est ajouté au Capital investi et à la Valeur totale sans fausser le calcul de plus-value boursière." />
+              <InfoTooltip
+                text="Espèces non investies sur vos comptes PEA/CTO. Ce montant est ajouté au Capital investi et à la Valeur totale sans fausser le calcul de plus-value boursière."
+                example="Exemple : Tu as 10 000 € d'actions (+1 000 € de gain) et 2 000 € de liquidités en attente. Ton patrimoine total affiche 12 000 € mais ta plus-value reste exactement +1 000 €. En gros, ton cash en poche ne gonfle pas artificiellement tes gains."
+              />
             </div>
             <div className="flex items-center gap-2">
               <input
@@ -257,7 +260,10 @@ export function WeightedStatsCard({
             <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
               Rendement annuel moyen (TWR)
             </span>
-            <InfoTooltip text="Taux de croissance annuel composé (CAGR) calculé sur la courbe de performance réelle (TWR) de votre portefeuille, indépendant de la date de vos apports de cash." />
+            <InfoTooltip
+              text="Taux de croissance annuel composé (CAGR) calculé sur la courbe de performance réelle (TWR) de votre portefeuille, indépendant de la date de vos apports de cash."
+              example="Exemple : Un rendement annualisé de +10 %/an signifie que ton portefeuille progresse en moyenne comme un livret à +10 % par an, peu importe quand tu as ajouté de l'argent. En gros, c'est ta vraie note de gérant."
+            />
             {isValidNumber(elapsedYears) && elapsedYears > 0 && (
               <span className="text-[11px] text-slate-400">
                 (sur {elapsedYears.toFixed(1).replace(".", ",")} ans)

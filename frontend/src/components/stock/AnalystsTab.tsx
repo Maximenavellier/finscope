@@ -507,6 +507,7 @@ export function AnalystsTab({
         title="Objectifs de prix 12 mois"
         subtitle={pt?.mean ? `Cible moyenne : ${formatPrice(conv(pt.mean), cur)}` : undefined}
         tooltip="Fourchette des objectifs de cours à 12 mois publiés par les analystes par rapport au cours actuel."
+        tooltipExample="Exemple : L'action cote 100 €, l'objectif moyen des analystes est à 120 € (+20 % de potentiel). En gros, c'est le prix que les pros de Wall Street visent d'ici un an."
         option={priceTargetChart.compact}
         modalOption={priceTargetChart.modal}
         hasData={priceTargetChart.hasData}
@@ -539,6 +540,7 @@ export function AnalystsTab({
         title="Prévisions Chiffre d'affaires"
         subtitle={`Consensus annuel (${curSym})`}
         tooltip="Historique récent et estimations basse, moyenne et haute des analystes pour le chiffre d'affaires futur."
+        tooltipExample="Exemple : Les ventes passent de 100 M€ cette année à 115 M€ prévus l'an prochain (+15 %). En gros, ça montre si les analystes s'attendent à une hausse continue des ventes."
         option={revenueForecastChart.compact}
         modalOption={revenueForecastChart.modal}
         hasData={revenueForecastChart.hasData}
@@ -551,6 +553,7 @@ export function AnalystsTab({
         title="Prévisions Bénéfice par action (BPA)"
         subtitle={`Consensus annuel (${curSym}/action)`}
         tooltip="Bénéfice par action réel puis trajectoires basse, moyenne et haute anticipées par les analystes."
+        tooltipExample="Exemple : La pizzeria fait 2 000 € de bénéfice net pour 100 actions (BPA = 20 €), et les analystes attendent 24 € l'an prochain. En gros, c'est le vrai billet attendu par action."
         option={epsForecastChart.compact}
         modalOption={epsForecastChart.modal}
         hasData={epsForecastChart.hasData}
@@ -562,7 +565,8 @@ export function AnalystsTab({
       <ExpandableChartCard
         title="Surprises Bénéfice par action (BPA)"
         subtitle="Estimé vs Réel (trimestriel)"
-        tooltip="Les analystes attendaient 1 000 pizzas vendues, tu en vends 1 080 = surprise positive de +8 %. Bon signe : des barres vertes presque à chaque trimestre."
+        tooltip="Écart en pourcentage entre le bénéfice par action (BPA) publié et l'estimation moyenne des analystes chaque trimestre."
+        tooltipExample="Exemple : Les analystes attendaient 2,00 € de BPA, la boîte publie 2,16 € = surprise positive de +8 %. En gros, des barres vertes régulières prouvent une direction qui tient (et dépasse) ses promesses."
         option={epsSurpriseChart.compact}
         modalOption={epsSurpriseChart.modal}
         hasData={epsSurpriseChart.hasData}
@@ -574,7 +578,8 @@ export function AnalystsTab({
       <ExpandableChartCard
         title="Surprises Chiffre d'affaires"
         subtitle="Estimé vs Réel (trimestriel)"
-        tooltip="Les analystes attendaient 1 000 pizzas vendues, tu en vends 1 080 = surprise positive de +8 %. Bon signe : des barres vertes presque à chaque trimestre."
+        tooltip="Écart en pourcentage entre le bénéfice par action (BPA) publié et l'estimation moyenne des analystes chaque trimestre."
+        tooltipExample="Exemple : Les analystes attendaient 2,00 € de BPA, la boîte publie 2,16 € = surprise positive de +8 %. En gros, des barres vertes régulières prouvent une direction qui tient (et dépasse) ses promesses."
         option={revenueSurpriseChart.compact}
         modalOption={revenueSurpriseChart.modal}
         hasData={revenueSurpriseChart.hasData}
@@ -587,6 +592,7 @@ export function AnalystsTab({
         title="Consensus des analystes"
         subtitle={consensus?.total ? `Basé sur ${consensus.total} analystes` : undefined}
         tooltip="Répartition des recommandations (d'Achat fort à Vente forte) et note synthétique sur 5."
+        tooltipExample="Exemple : 18 analystes sur 20 recommandent « Acheter » (note 4,4/5). En gros, ça donne la température du marché, même si un consensus unanime ne remplace jamais ton propre jugement."
         option={consensusChart.compact}
         modalOption={consensusChart.modal}
         hasData={consensusChart.hasData}

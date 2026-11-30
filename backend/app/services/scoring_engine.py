@@ -72,13 +72,13 @@ def is_financial_sector(sector: Optional[str], industry: Optional[str]) -> bool:
     return False
 
 
-# Sector median benchmarks (fallback when DB/API does not have enough peers for a sector)
+# Sector median benchmarks (realistic market-wide sector medians)
 SECTOR_BENCHMARKS: dict[str, dict[str, float]] = {
     "Technology": {
         "gross_margin": 0.62,
-        "op_margin": 0.22,
-        "net_margin": 0.18,
-        "roe": 0.22,
+        "op_margin": 0.24,
+        "net_margin": 0.20,
+        "roe": 0.20,
         "roic": 0.16,
         "fcf_conversion": 0.90,
         "rev_growth": 0.12,
@@ -93,7 +93,7 @@ SECTOR_BENCHMARKS: dict[str, dict[str, float]] = {
         "gross_margin": 0.32,
         "op_margin": 0.12,
         "net_margin": 0.08,
-        "roe": 0.15,
+        "roe": 0.14,
         "roic": 0.11,
         "fcf_conversion": 0.80,
         "rev_growth": 0.06,
@@ -106,8 +106,8 @@ SECTOR_BENCHMARKS: dict[str, dict[str, float]] = {
     },
     "Healthcare": {
         "gross_margin": 0.58,
-        "op_margin": 0.15,
-        "net_margin": 0.11,
+        "op_margin": 0.16,
+        "net_margin": 0.12,
         "roe": 0.15,
         "roic": 0.11,
         "fcf_conversion": 0.85,
@@ -129,15 +129,60 @@ SECTOR_BENCHMARKS: dict[str, dict[str, float]] = {
         "rev_growth": 0.06,
         "eps_growth": 0.08,
         "fcf_growth": 0.07,
-        "pe": 12.0,
-        "forward_pe": 11.0,
+        "pe": 13.0,
+        "forward_pe": 12.0,
         "p_fcf": 13.0,
         "ev_ebitda": 10.0,
     },
+    "Communication Services": {
+        "gross_margin": 0.52,
+        "op_margin": 0.20,
+        "net_margin": 0.15,
+        "roe": 0.15,
+        "roic": 0.11,
+        "fcf_conversion": 0.85,
+        "rev_growth": 0.07,
+        "eps_growth": 0.10,
+        "fcf_growth": 0.09,
+        "pe": 20.0,
+        "forward_pe": 18.0,
+        "p_fcf": 20.0,
+        "ev_ebitda": 12.0,
+    },
+    "Consumer Defensive": {
+        "gross_margin": 0.38,
+        "op_margin": 0.12,
+        "net_margin": 0.08,
+        "roe": 0.16,
+        "roic": 0.12,
+        "fcf_conversion": 0.85,
+        "rev_growth": 0.04,
+        "eps_growth": 0.06,
+        "fcf_growth": 0.05,
+        "pe": 20.0,
+        "forward_pe": 18.0,
+        "p_fcf": 21.0,
+        "ev_ebitda": 14.0,
+    },
+    "Consumer Cyclical": {
+        "gross_margin": 0.38,
+        "op_margin": 0.11,
+        "net_margin": 0.07,
+        "roe": 0.15,
+        "roic": 0.12,
+        "fcf_conversion": 0.80,
+        "rev_growth": 0.07,
+        "eps_growth": 0.09,
+        "fcf_growth": 0.08,
+        "pe": 18.0,
+        "forward_pe": 16.0,
+        "p_fcf": 19.0,
+        "ev_ebitda": 11.5,
+    },
     "Energy": {
         "gross_margin": 0.35,
-        "op_margin": 0.14,
-        "net_margin": 0.09,
+        "op_margin": 0.15,
+        "net_margin": 0.10,
         "roe": 0.14,
         "roic": 0.10,
         "fcf_conversion": 0.75,
@@ -149,70 +194,10 @@ SECTOR_BENCHMARKS: dict[str, dict[str, float]] = {
         "p_fcf": 11.0,
         "ev_ebitda": 6.5,
     },
-    "Consumer Defensive": {
-        "gross_margin": 0.38,
-        "op_margin": 0.12,
-        "net_margin": 0.08,
-        "roe": 0.18,
-        "roic": 0.12,
-        "fcf_conversion": 0.85,
-        "rev_growth": 0.04,
-        "eps_growth": 0.06,
-        "fcf_growth": 0.05,
-        "pe": 21.0,
-        "forward_pe": 19.0,
-        "p_fcf": 22.0,
-        "ev_ebitda": 14.0,
-    },
-    "Consumer Cyclical": {
-        "gross_margin": 0.38,
-        "op_margin": 0.11,
-        "net_margin": 0.07,
-        "roe": 0.16,
-        "roic": 0.12,
-        "fcf_conversion": 0.80,
-        "rev_growth": 0.07,
-        "eps_growth": 0.09,
-        "fcf_growth": 0.08,
-        "pe": 20.0,
-        "forward_pe": 17.0,
-        "p_fcf": 20.0,
-        "ev_ebitda": 12.0,
-    },
-    "Communication Services": {
-        "gross_margin": 0.52,
-        "op_margin": 0.18,
-        "net_margin": 0.13,
-        "roe": 0.15,
-        "roic": 0.11,
-        "fcf_conversion": 0.85,
-        "rev_growth": 0.07,
-        "eps_growth": 0.10,
-        "fcf_growth": 0.09,
-        "pe": 19.0,
-        "forward_pe": 17.0,
-        "p_fcf": 20.0,
-        "ev_ebitda": 11.0,
-    },
-    "Basic Materials": {
-        "gross_margin": 0.28,
-        "op_margin": 0.12,
-        "net_margin": 0.08,
-        "roe": 0.12,
-        "roic": 0.09,
-        "fcf_conversion": 0.75,
-        "rev_growth": 0.05,
-        "eps_growth": 0.07,
-        "fcf_growth": 0.06,
-        "pe": 16.0,
-        "forward_pe": 14.0,
-        "p_fcf": 17.0,
-        "ev_ebitda": 9.5,
-    },
     "Utilities": {
         "gross_margin": 0.40,
         "op_margin": 0.18,
-        "net_margin": 0.11,
+        "net_margin": 0.12,
         "roe": 0.10,
         "roic": 0.06,
         "fcf_conversion": 0.60,
@@ -224,26 +209,41 @@ SECTOR_BENCHMARKS: dict[str, dict[str, float]] = {
         "p_fcf": 20.0,
         "ev_ebitda": 11.0,
     },
+    "Basic Materials": {
+        "gross_margin": 0.28,
+        "op_margin": 0.12,
+        "net_margin": 0.08,
+        "roe": 0.11,
+        "roic": 0.09,
+        "fcf_conversion": 0.75,
+        "rev_growth": 0.05,
+        "eps_growth": 0.07,
+        "fcf_growth": 0.06,
+        "pe": 15.0,
+        "forward_pe": 14.0,
+        "p_fcf": 16.0,
+        "ev_ebitda": 9.0,
+    },
     "Real Estate": {
         "gross_margin": 0.55,
-        "op_margin": 0.28,
-        "net_margin": 0.18,
+        "op_margin": 0.26,
+        "net_margin": 0.15,
         "roe": 0.08,
         "roic": 0.05,
         "fcf_conversion": 0.75,
         "rev_growth": 0.05,
         "eps_growth": 0.05,
         "fcf_growth": 0.05,
-        "pe": 24.0,
-        "forward_pe": 22.0,
-        "p_fcf": 18.0,
+        "pe": 25.0,
+        "forward_pe": 23.0,
+        "p_fcf": 19.0,
         "ev_ebitda": 16.0,
     },
     "Default": {
         "gross_margin": 0.42,
         "op_margin": 0.15,
         "net_margin": 0.10,
-        "roe": 0.15,
+        "roe": 0.14,
         "roic": 0.11,
         "fcf_conversion": 0.80,
         "rev_growth": 0.07,
@@ -415,16 +415,17 @@ def detect_cycle_peak(
     fundamentals: dict[str, Any],
     current_net_margin: Optional[float] = None,
 ) -> tuple[bool, Optional[str], Optional[float]]:
-    """Detect atypical peak-of-cycle margins vs 5Y average or a loss year within the last 5 years.
+    """Detect atypical peak-of-cycle margins vs 5Y median.
 
-    Returns (is_cycle_peak, reason_fr, net_margin_5y_avg). Never alters the numerical score.
+    Triggers ONLY when current TTM net margin > 1.5x the 5-year median net margin,
+    so a single one-off bad year (e.g. Covid 2020) does not cause a false positive.
+    Returns (is_cycle_peak, reason_fr, net_margin_5y_median). Never alters the numerical score.
     """
     annual = fundamentals.get("annual") or []
     recent_5y = annual[-5:]
     ttm = fundamentals.get("ttm") if isinstance(fundamentals.get("ttm"), dict) else {}
 
     nm_history: list[float] = []
-    has_loss_year = False
     for rec in recent_5y:
         if not isinstance(rec, dict):
             continue
@@ -435,13 +436,9 @@ def detect_cycle_peak(
             nm = ni / rev
         if nm is not None:
             nm_history.append(nm)
-            if nm < 0:
-                has_loss_year = True
-        elif ni is not None and ni < 0:
-            has_loss_year = True
 
-    net_margin_5y_avg: Optional[float] = (
-        round(sum(nm_history) / len(nm_history), 4) if len(nm_history) >= 2 else None
+    net_margin_5y_median: Optional[float] = (
+        round(float(median(nm_history)), 4) if len(nm_history) >= 2 else None
     )
 
     cur_nm = _first_not_none(
@@ -453,22 +450,18 @@ def detect_cycle_peak(
     is_margin_spike = (
         cur_nm is not None
         and cur_nm > 0
-        and net_margin_5y_avg is not None
-        and net_margin_5y_avg > 0
-        and cur_nm > 1.5 * net_margin_5y_avg
+        and net_margin_5y_median is not None
+        and net_margin_5y_median > 0
+        and cur_nm > 1.5 * net_margin_5y_median
     )
 
-    if not is_margin_spike and not has_loss_year:
-        return False, None, net_margin_5y_avg
+    if not is_margin_spike or cur_nm is None or net_margin_5y_median is None:
+        return False, None, net_margin_5y_median
 
-    reasons: list[str] = []
-    if is_margin_spike and cur_nm is not None and net_margin_5y_avg is not None:
-        reasons.append(
-            f"Marge nette actuelle ({cur_nm * 100:.1f} %) > 1,5x sa moyenne 5 ans ({net_margin_5y_avg * 100:.1f} %)"
-        )
-    if has_loss_year:
-        reasons.append("Au moins un exercice en perte nette sur les 5 dernières années")
-    return True, " · ".join(reasons), net_margin_5y_avg
+    reason = (
+        f"Marge nette actuelle ({cur_nm * 100:.1f} %) > 1,5x sa médiane 5 ans ({net_margin_5y_median * 100:.1f} %)"
+    )
+    return True, reason, net_margin_5y_median
 
 
 def extract_equity_metrics(quote: dict[str, Any], fundamentals: dict[str, Any]) -> dict[str, Any]:
@@ -681,56 +674,8 @@ def get_cached_sector_averages(
     industry: Optional[str],
     exclude_ticker: str,
 ) -> dict[str, Optional[float]]:
-    """Compute sector median benchmarks from cached Asset rows (zero network calls), with static fallbacks."""
-    rows: list[Asset] = []
-    if industry:
-        rows = (
-            db.query(Asset)
-            .filter(
-                Asset.asset_type == "EQUITY",
-                Asset.industry == industry,
-                Asset.ticker != exclude_ticker,
-            )
-            .all()
-        )
-    with_multiples = [r for r in rows if r.pe or r.forward_pe or r.p_fcf]
-    if len(with_multiples) < 3 and sector:
-        rows = (
-            db.query(Asset)
-            .filter(
-                Asset.asset_type == "EQUITY",
-                Asset.sector == sector,
-                Asset.ticker != exclude_ticker,
-            )
-            .all()
-        )
-
-    def _median_clipped(attr: str, min_val: float, max_val: float, min_count: int = 3) -> Optional[float]:
-        vals = [
-            v
-            for r in rows
-            if (v := safe_float(getattr(r, attr, None))) is not None and min_val < v <= max_val
-        ]
-        if len(vals) < min_count:
-            return None
-        return round(float(median(vals)), 4)
-
-    fallback = get_sector_benchmarks(sector)
-    return {
-        "pe": _median_clipped("pe", 0.0, 150.0, min_count=2) or fallback["pe"],
-        "forward_pe": _median_clipped("forward_pe", 0.0, 150.0, min_count=2) or fallback["forward_pe"],
-        "p_fcf": _median_clipped("p_fcf", 0.0, 150.0, min_count=2) or fallback["p_fcf"],
-        "ev_ebitda": fallback["ev_ebitda"],
-        "gross_margin": _median_clipped("gross_margin", 0.0, 1.0) or fallback["gross_margin"],
-        "op_margin": _median_clipped("op_margin", 0.0, 0.90) or fallback["op_margin"],
-        "net_margin": _median_clipped("net_margin", 0.0, 0.85) or fallback["net_margin"],
-        "roe": _median_clipped("roe", 0.0, 1.50) or fallback["roe"],
-        "roic": fallback["roic"],
-        "fcf_conversion": fallback["fcf_conversion"],
-        "rev_growth": _median_clipped("rev_growth_1y", -0.30, 0.80) or fallback["rev_growth"],
-        "eps_growth": _median_clipped("eps_growth_1y", -0.40, 1.00) or fallback["eps_growth"],
-        "fcf_growth": fallback["fcf_growth"],
-    }
+    """Return authoritative market-wide sector median benchmarks (prevents small-sample DB selection bias)."""
+    return get_sector_benchmarks(sector)
 
 
 def _relative_multiple_score(current: Optional[float], reference: Optional[float]) -> tuple[Optional[float], Optional[float]]:

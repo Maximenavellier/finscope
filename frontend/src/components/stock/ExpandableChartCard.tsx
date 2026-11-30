@@ -14,6 +14,7 @@ interface ExpandableChartCardProps {
   title: string;
   subtitle?: string;
   tooltip?: string;
+  tooltipExample?: string;
   option: EChartsOption;
   modalOption?: EChartsOption;
   headerRight?: React.ReactNode;
@@ -31,6 +32,7 @@ export function ExpandableChartCard({
   title,
   subtitle,
   tooltip,
+  tooltipExample,
   option,
   modalOption,
   headerRight,
@@ -69,7 +71,7 @@ export function ExpandableChartCard({
           <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-1.5">
               <CardTitle className="text-sm">{title}</CardTitle>
-              {tooltip && <InfoTooltip text={tooltip} />}
+              {tooltip && <InfoTooltip text={tooltip} example={tooltipExample} />}
             </div>
             {subtitle && (
               <p className="text-[11px] text-slate-500 dark:text-slate-400">{subtitle}</p>

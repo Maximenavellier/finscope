@@ -288,8 +288,8 @@ def test_forward_metrics_and_peg_priority():
 
 
 def test_cycle_peak_warning_badge_non_destructive():
-    """Detect >1.5x 5Y average net margin OR a loss year in last 5Y without overwriting the /100 score."""
-    # Case 1: Margin spike (> 1.5x 5Y average)
+    """Detect >1.5x 5Y median net margin without false positives from a single bad year (e.g. Covid 2020)."""
+    # Case 1: Genuine margin spike (> 1.5x 5Y median: median = 0.10, 1.5x = 0.15, current = 0.24)
     spike_quote = {"ticker": "CYC1", "sector": "Technology", "price": 100.0, "pe": 12.0, "forward_pe": 11.0, "net_margin": 0.24}
     spike_funds = {
         "available": True,
@@ -305,25 +305,25 @@ def test_cycle_peak_warning_badge_non_destructive():
     spike_res = score_equity(spike_quote, spike_funds)
     assert spike_res["cycle_peak_warning"] is True
     assert spike_res["cycle_peak_reason"] is not None
-    assert "1,5x" in spike_res["cycle_peak_reason"]
+    assert "médiane 5 ans" in spike_res["cycle_peak_reason"]
     assert spike_res["global"]["score"] is not None
 
-    # Case 2: Loss year in last 5 years (e.g. Micron-like memory cycle)
-    loss_quote = {"ticker": "MU", "sector": "Technology", "price": 100.0, "pe": 14.0, "forward_pe": 11.0, "net_margin": 0.18}
-    loss_funds = {
+    # Case 2: One-off bad/loss year (Covid-style) -> 5Y median stays 0.14, current 0.16 <= 1.5*0.14 -> NO false positive
+    covid_quote = {"ticker": "COVID", "sector": "Industrials", "price": 100.0, "pe": 18.0, "forward_pe": 16.0, "net_margin": 0.16}
+    covid_funds = {
         "available": True,
-        "ttm": {"net_margin": 0.18},
+        "ttm": {"net_margin": 0.16},
         "annual": [
-            {"period_end": "2021-12-31", "fiscal_year": 2021, "net_margin": 0.21, "net_income": 5.8e9, "revenue": 27.7e9},
-            {"period_end": "2022-12-31", "fiscal_year": 2022, "net_margin": 0.28, "net_income": 8.6e9, "revenue": 30.7e9},
-            {"period_end": "2023-12-31", "fiscal_year": 2023, "net_margin": -0.37, "net_income": -5.8e9, "revenue": 15.5e9},
-            {"period_end": "2024-12-31", "fiscal_year": 2024, "net_margin": 0.03, "net_income": 0.8e9, "revenue": 25.1e9},
-            {"period_end": "2025-12-31", "fiscal_year": 2025, "net_margin": 0.18, "net_income": 6.0e9, "revenue": 33.0e9, "roe": 0.18},
+            {"period_end": "2020-12-31", "fiscal_year": 2020, "net_margin": -0.12, "net_income": -1.2e9, "revenue": 10e9},
+            {"period_end": "2021-12-31", "fiscal_year": 2021, "net_margin": 0.13, "net_income": 1.3e9, "revenue": 10e9},
+            {"period_end": "2022-12-31", "fiscal_year": 2022, "net_margin": 0.14, "net_income": 1.4e9, "revenue": 10e9},
+            {"period_end": "2023-12-31", "fiscal_year": 2023, "net_margin": 0.15, "net_income": 1.5e9, "revenue": 10e9},
+            {"period_end": "2024-12-31", "fiscal_year": 2024, "net_margin": 0.16, "net_income": 1.6e9, "revenue": 10e9, "roe": 0.18},
         ],
     }
-    loss_res = score_equity(loss_quote, loss_funds)
-    assert loss_res["cycle_peak_warning"] is True
-    assert "perte" in (loss_res["cycle_peak_reason"] or "")
+    covid_res = score_equity(covid_quote, covid_funds)
+    assert covid_res["cycle_peak_warning"] is False
+    assert covid_res["cycle_peak_reason"] is None
 
     # Case 3: Steady compounder -> no cycle peak warning
     steady_quote = {"ticker": "STABLE", "sector": "Industrials", "price": 100.0, "pe": 18.0, "forward_pe": 16.0, "net_margin": 0.12}

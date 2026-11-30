@@ -256,7 +256,8 @@ export function ScoreHistoryCard({ scoreHistory, currency }: ScoreHistoryCardPro
     <ExpandableChartCard
       title="Évolution de la Note /100"
       subtitle="Comparaison historique des fondamentaux (bilans annuels + cours de l'époque + snapshots sauvegardés)"
-      tooltip="Reconstitue la note FinScope à chaque clôture annuelle à partir du cours et des comptes de l'époque, puis complète avec vos snapshots quotidiens pour voir si l'entreprise s'améliore ou se dégrade."
+      tooltip="Reconstitue la note FinScope /100 à chaque clôture annuelle à partir du cours et des comptes de l'époque, puis complète avec vos snapshots quotidiens."
+      tooltipExample="Exemple : Une entreprise qui passe de 58/100 en 2022 à 78/100 aujourd'hui améliore régulièrement ses fondamentaux. En gros, la courbe monte = la boîte devient plus solide ou moins chère."
       option={compactOption}
       modalOption={modalOption}
       topControls={controls}

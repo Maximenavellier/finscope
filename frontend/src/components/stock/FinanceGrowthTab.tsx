@@ -577,7 +577,8 @@ export function FinanceGrowthTab({
         <ExpandableChartCard
           title="Chiffre d'affaires"
           subtitle={perShare ? `Par action (${cur})` : `Total (${cur})`}
-          tooltip="Total des ventes de l'entreprise. Ex. : ta pizzeria vend pour 100 000 € de pizzas dans l'année. Bon signe : des barres qui montent régulièrement."
+          tooltip="Volume total des ventes réalisées par l'entreprise sur chaque période (ou rapporté par action)."
+          tooltipExample="Exemple : La pizzeria vend pour 100 000 € de pizzas en 2024 puis 115 000 € en 2025 (+15 %). En gros, des barres qui montent régulièrement montrent une demande solide."
           option={revCharts.compact}
           modalOption={revCharts.modal}
           hasData={revCharts.hasData}
@@ -588,7 +589,8 @@ export function FinanceGrowthTab({
         <ExpandableChartCard
           title="Bénéfices nets"
           subtitle={perShare ? `Par action (${cur})` : `Total (${cur})`}
-          tooltip="Ce qu'il reste sur le papier après avoir payé ingrédients, loyer, salaires et impôts (ex. 20 000 €). Bon signe : en hausse régulière avec le chiffre d'affaires."
+          tooltip="Résultat comptable final après déduction de toutes les charges, intérêts et impôts (ou BPA si affiché par action)."
+          tooltipExample="Exemple : La pizzeria fait 2 000 € de bénéfice net pour 100 actions (BPA = 20 €). En gros, c'est le vrai billet qui revient à chacune de tes actions cette année."
           option={niCharts.compact}
           modalOption={niCharts.modal}
           hasData={niCharts.hasData}
@@ -599,7 +601,8 @@ export function FinanceGrowthTab({
         <ExpandableChartCard
           title="Cash libre (FCF)"
           subtitle={perShare ? `Par action (${cur})` : `Total (${cur})`}
-          tooltip="Le vrai cash qui reste en poche après avoir payé les nouveaux équipements (ex. 20 000 € de bénéfice - 5 000 € pour un nouveau four = 15 000 € de FCF). C'est le nerf de la guerre."
+          tooltip="Trésorerie générée par l'activité opérationnelle moins les investissements nécessaires (CapEx)."
+          tooltipExample="Exemple : La pizzeria encaisse 20 000 € de cash et paie 5 000 € pour un nouveau four = 15 000 € de FCF. En gros, c'est le vrai cash libre pour payer des dividendes, racheter des actions ou réduire la dette."
           option={fcfCharts.compact}
           modalOption={fcfCharts.modal}
           hasData={fcfCharts.hasData}
@@ -610,7 +613,8 @@ export function FinanceGrowthTab({
         <ExpandableChartCard
           title="Évolution des marges (%)"
           subtitle="Brute, opérationnelle et nette"
-          tooltip="Sur une pizza vendue 10 € : moins 3 € d'ingrédients = 70 % de marge brute ; moins 4 € de loyer/salaires = 30 % de marge opé ; moins 1 € d'impôts = 20 % de marge nette. Bon signe : des marges élevées et stables ou en hausse."
+          tooltip="Pourcentage du chiffre d'affaires conservé à chaque étape : marge brute, marge opérationnelle et marge nette."
+          tooltipExample="Exemple : Sur une pizza à 10 €, moins 3 € d'ingrédients = 70 % brute ; moins 4 € de loyer/salaires = 30 % opé ; moins 2 € d'impôts/frais = 10 % nette. En gros, plus elles sont hautes et stables, mieux la boîte maîtrise ses prix."
           option={makeMarginsOpt(false)}
           modalOption={makeMarginsOpt(true)}
           hasData={hasMargins}
@@ -620,7 +624,8 @@ export function FinanceGrowthTab({
         <ExpandableChartCard
           title="Trésorerie vs Dette totale"
           subtitle={perShare ? `Par action (${cur})` : `Bilan (${cur})`}
-          tooltip="Ton cash en banque (vert) face à ton crédit bancaire (rouge). Ex. : 50 000 € en banque contre 20 000 € de crédit = ta boîte est increvable."
+          tooltip="Comparaison entre les liquidités disponibles au bilan (vert) et l'endettement financier total (rouge)."
+          tooltipExample="Exemple : La pizzeria a 50 000 € sur son compte en banque contre 20 000 € de crédit. En gros, quand la barre verte dépasse la rouge, la boîte est en trésorerie nette positive et quasi increvable."
           option={makeCashDebtOpt(false)}
           modalOption={makeCashDebtOpt(true)}
           hasData={hasCashDebt}
@@ -630,7 +635,8 @@ export function FinanceGrowthTab({
         <ExpandableChartCard
           title="Nombre d'actions en circulation"
           subtitle="Détection rachat d'actions vs dilution"
-          tooltip="Ta pizzeria est coupée en 10 parts et tu en as 1 (10 %). Si la boîte rachète et détruit 2 parts, ta part passe automatiquement à 12,5 % sans rien débourser. Bon signe : des barres qui descendent."
+          tooltip="Évolution du nombre total d'actions diluées : une baisse indique des rachats d'actions, une hausse une dilution."
+          tooltipExample="Exemple : La pizzeria est coupée en 10 parts et tu en as 1 (10 %). Si elle rachète et détruit 2 parts, ta part passe automatiquement à 12,5 % sans rien débourser. En gros, des barres qui descendent t'enrichissent."
           option={makeSharesOpt(false)}
           modalOption={makeSharesOpt(true)}
           hasData={hasShares}
@@ -648,7 +654,8 @@ export function FinanceGrowthTab({
         <ExpandableChartCard
           title="Rentabilité du capital (ROE & ROIC)"
           subtitle="Efficacité du capital (%)"
-          tooltip="Tu investis 100 000 € pour ouvrir une 2e pizzeria. Si elle rapporte 25 000 €/an, ton ROIC est de 25 % (remboursée en 4 ans). Bon signe : au-dessus de 15 % régulièrement."
+          tooltip="Mesure le profit généré par rapport aux fonds propres (ROE) et au capital total investi dette comprise (ROIC)."
+          tooltipExample="Exemple : Tu investis 100 000 € pour ouvrir une 2e pizzeria qui rapporte 25 000 €/an = ROIC de 25 % (remboursée en 4 ans). En gros, au-dessus de 15 % régulièrement, c'est une machine à composer."
           option={makeReturnsOpt(false)}
           modalOption={makeReturnsOpt(true)}
           hasData={hasReturns}
@@ -659,7 +666,8 @@ export function FinanceGrowthTab({
           <ExpandableChartCard
             title="Chiffre d'affaires par activité"
             subtitle="Cliquez un segment puis agrandissez (⤢) pour l'historique"
-            tooltip="D'où vient l'argent (ex. 90 % pizzas, 10 % boissons). Permet de voir le moteur principal et le risque de dépendance à un seul produit."
+            tooltip="Répartition du chiffre d'affaires par branche métier ou ligne de produits."
+            tooltipExample="Exemple : 80 % pizzas, 15 % boissons, 5 % livraison. En gros, tu vois immédiatement d'où vient l'argent et si la boîte dépend trop d'un seul produit."
             option={segDonutOpt}
             modalOption={segModalOpt}
             hasData={segments.segments.length > 0}
@@ -696,7 +704,8 @@ export function FinanceGrowthTab({
           <ExpandableChartCard
             title="Dividendes par action"
             subtitle={`Historique annuel (${cur})`}
-            tooltip="Part des bénéfices reversée en cash aux actionnaires. Ex. : ta pizzeria gagne 20 000 € et verse 5 000 € par an aux propriétaires. Bon signe : un dividende régulier et bien couvert par le cash libre."
+            tooltip="Montant annuel versé en espèces aux actionnaires pour chaque action détenue."
+            tooltipExample="Exemple : La pizzeria gagne 20 000 € et reverse 5 000 € (soit 5 € par action) aux propriétaires chaque année. En gros, un dividende régulier et en hausse prouve une trésorerie généreuse."
             option={divOpt(false)}
             modalOption={divOpt(true)}
             hasData={divs.length > 0}

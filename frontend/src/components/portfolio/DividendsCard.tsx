@@ -47,7 +47,10 @@ export function DividendsCard({ dividends }: DividendsCardProps) {
           <div className="flex items-center gap-2">
             <Coins className="h-4 w-4 text-amber-500" />
             <CardTitle className="text-base">Suivi des Dividendes & Revenu Passif</CardTitle>
-            <InfoTooltip text="Estimation annuelle basée sur le dividende versé par chaque titre. Les dividendes sur CTO intègrent par défaut la Flat Tax française (31,4 %), tandis que le PEA capitalise en franchise d'impôt avant retrait." />
+            <InfoTooltip
+              text="Estimation annuelle basée sur le dividende versé par chaque titre. Les dividendes sur CTO intègrent par défaut la Flat Tax française (31,4 %), tandis que le PEA capitalise en franchise d'impôt avant retrait."
+              example="Exemple : 10 000 € investis sur des titres à 3 % de rendement rapportent 300 € brut/an : 300 € réinvestissables sur PEA, ou ~206 € net d'impôt sur CTO. En gros, c'est ton revenu passif annuel estimé."
+            />
           </div>
           {hasData && dividends && (
             <Badge variant="emerald" className="tabular-nums">

@@ -139,7 +139,7 @@ export function StockHeader({
                       className="border-amber-300 bg-amber-100/90 font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/80 dark:text-amber-200"
                       title={
                         cyclePeakReason ||
-                        "Marge nette actuelle nettement supérieure à sa moyenne 5 ans ou exercice en perte récent."
+                        "Marge nette actuelle supérieure à 1,5x sa médiane des 5 dernières années."
                       }
                     >
                       ⚠️ Haut de cycle / Marges atypiques

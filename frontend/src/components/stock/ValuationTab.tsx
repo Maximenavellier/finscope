@@ -204,7 +204,8 @@ export function ValuationTab({
         <ExpandableChartCard
           title="Historique Cours / Bénéfice (PER)"
           subtitle="Multiples de clôture annuelle vs moyenne historique"
-          tooltip="Combien d'années de bénéfices ou de cash tu paies aujourd'hui. Si ta pizzeria se vend d'habitude 15x ses bénéfices et qu'on te la propose à 10x (sous la ligne orange), tu fais une bonne affaire."
+          tooltip="Évolution du ratio Cours / Bénéfice (PER) à chaque clôture annuelle comparée à sa moyenne historique."
+          tooltipExample="Exemple : Si la pizzeria se vend d'habitude 20x ses bénéfices (ligne orange) et qu'elle cote aujourd'hui 14x, elle est en promo de -30 %. En gros, sous la ligne moyenne, tu paies moins cher que d'habitude."
           option={peChart.compact}
           modalOption={peChart.modal}
           hasData={peChart.hasData}
@@ -216,7 +217,8 @@ export function ValuationTab({
         <ExpandableChartCard
           title="Historique Cours / Cash libre (P/FCF)"
           subtitle="Multiples de clôture annuelle vs moyenne historique"
-          tooltip="Combien d'années de bénéfices ou de cash tu paies aujourd'hui. Si ta pizzeria se vend d'habitude 15x ses bénéfices et qu'on te la propose à 10x (sous la ligne orange), tu fais une bonne affaire."
+          tooltip="Évolution du ratio Capitalisation / Free Cash Flow (P/FCF) à chaque clôture annuelle comparée à sa moyenne historique."
+          tooltipExample="Exemple : Si la pizzeria se paie d'habitude 22x son cash libre et qu'elle est proposée à 15x aujourd'hui, elle est décotée. En gros, sous la ligne orange, tu paies son vrai cash moins cher que d'habitude."
           option={pfcfChart.compact}
           modalOption={pfcfChart.modal}
           hasData={pfcfChart.hasData}

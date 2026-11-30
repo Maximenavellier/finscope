@@ -345,7 +345,10 @@ export function PeersComparisonTab({
           <CardHeader>
             <div className="flex items-center gap-1.5">
               <CardTitle>Profil 4 Piliers vs Secteur</CardTitle>
-              <InfoTooltip text="Compare ta pizzeria aux 5 autres de la ville : plus de marge, plus de croissance, et un prix (PER) moins cher que la moyenne du quartier ?" />
+              <InfoTooltip
+                text="Compare les 4 piliers (/100) de l'entreprise à la moyenne de ses concurrents directs du même secteur."
+                example="Exemple : Si la surface bleue dépasse la surface grise sur Qualité et Valorisation, ta pizzeria gagne mieux sa vie tout en étant moins chère que celles du quartier. En gros, plus la forme bleue est grande, mieux c'est."
+              />
             </div>
           </CardHeader>
           <CardContent>
@@ -359,7 +362,10 @@ export function PeersComparisonTab({
         <CardHeader>
           <div className="flex items-center gap-1.5">
             <CardTitle>Tableau Comparatif Détaillé</CardTitle>
-            <InfoTooltip text="Compare ta pizzeria aux 5 autres de la ville : plus de marge, plus de croissance, et un prix (PER) moins cher que la moyenne du quartier ?" />
+            <InfoTooltip
+              text="Tableau comparatif des ratios de valorisation, croissance, marges et dette face aux pairs du même secteur."
+              example="Exemple : Ta pizzeria affiche 12 % de marge nette et un PER de 16x alors que ses 5 rivales tournent à 8 % et 20x. En gros, tu vois tout de suite qui est le meilleur élève de la classe."
+            />
           </div>
         </CardHeader>
         <CardContent className="p-0">

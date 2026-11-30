@@ -1,6 +1,7 @@
 "use client";
 
 import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
+import { InfoTooltip } from "@/components/stock/InfoTooltip";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatPercent, getToneClasses, isValidNumber } from "@/lib/formatters";
@@ -10,23 +11,80 @@ import { cn } from "@/lib/utils";
 interface CircularGaugeProps {
   pillar: ScorePillar;
   featured?: boolean;
+  tooltipText?: string;
+  tooltipExample?: string;
 }
+
+const PILLAR_TOOLTIPS: Record<string, { text: string; example: string }> = {
+  "Note Globale": {
+    text: "Synthèse sur 100 pondérant 4 piliers : Qualité & Rentabilité (30 %), Valorisation (25 %), Croissance (25 %) et Santé Financière (20 %).",
+    example:
+      "Exemple : Une entreprise qui obtient 80 en Qualité, 70 en Valo, 75 en Croissance et 85 en Santé décroche 77/100. En gros, c'est la note moyenne sur 100 pour juger le dossier d'un coup d'œil.",
+  },
+  "Valorisation": {
+    text: "Évalue le prix payé par rapport aux bénéfices futurs (PER prévisionnel 35 %, PEG 30 %), à l'historique 3-5 ans (20 %) et au secteur (15 %).",
+    example:
+      "Exemple : Si la pizzeria vaut 18x ses bénéfices prévus alors que le secteur se paie 24x (et PEG à 1,0), la note dépasse 80/100. En gros, est-ce que tu paies l'action au prix fort ou en promo ?",
+  },
+  "Croissance": {
+    text: "Mesure la dynamique future et passée (BPA prévisionnel 35 %, CA 25 %, BPA historique 20 %, FCF 10 %, accélération 10 %) comparée à la médiane du secteur.",
+    example:
+      "Exemple : Une pizzeria industrielle qui fait +11 %/an alors que son secteur progresse de +6 %/an obtient une très bonne note. En gros, est-ce que le business grossit plus vite que ses concurrents ?",
+  },
+  "Qualité & Rentabilité": {
+    text: "Compare les marges (brute, opérationnelle, nette), le ROE/ROIC et la conversion en cash (FCF) aux médianes du secteur.",
+    example:
+      "Exemple : Une entreprise industrielle avec 12 % de marge nette face à une médiane sectorielle de 8 % décroche plus de 90/100. En gros, est-ce une machine à cash plus efficace que ses pairs ?",
+  },
+  "Santé Financière": {
+    text: "Analyse la solidité du bilan via la Dette nette / EBITDA (45 %), la Dette / Fonds propres (30 %) et la liquidité court terme (25 %).",
+    example:
+      "Exemple : Une pizzeria avec plus de cash en banque que de dettes (Dette nette/EBITDA négative) approche les 100/100. En gros, peut-elle encaisser une crise sans risquer la faillite ?",
+  },
+  "Note Globale ETF": {
+    text: "Synthèse sur 100 pondérant les frais courants TER (30 %), la performance annualisée (30 %), l'encours AUM (20 %) et le risque/drawdown (20 %).",
+    example:
+      "Exemple : Un ETF MSCI World à 0,20 % de frais, 5 Md€ d'encours et +10 %/an sur 5 ans dépasse 80/100. En gros, c'est un indicateur rapide pour choisir un ETF solide et peu cher.",
+  },
+  "Frais (TER)": {
+    text: "Frais annuels de gestion prélevés automatiquement sur l'encours de l'ETF.",
+    example:
+      "Exemple : Un TER de 0,20 % sur 10 000 € investis coûte 20 € par an (vs 150 € pour un fonds à 1,50 %). En gros, plus c'est bas, plus tu gardes la performance dans ta poche.",
+  },
+  "Performance": {
+    text: "Taux de croissance annuel composé (CAGR) de l'ETF sur 5 ans (ou 3 ans / 1 an si plus récent).",
+    example:
+      "Exemple : Un CAGR de +10 %/an double ton capital en un peu plus de 7 ans. En gros, c'est la vitesse de croisière moyenne de l'ETF chaque année.",
+  },
+  "Encours (AUM)": {
+    text: "Montant total d'argent géré par l'ETF, gage de liquidité et de pérennité du fonds.",
+    example:
+      "Exemple : Un ETF avec 4 milliards € d'encours s'achète et se vend instantanément sans risque de fermeture. En gros, plus le paquebot est gros, plus il est sûr et liquide.",
+  },
+  "Risque & Drawdown": {
+    text: "Évalue la volatilité annualisée et la plus forte baisse historique depuis un sommet (drawdown maximum).",
+    example:
+      "Exemple : Un drawdown max de -30 % signifie que 1 000 € investis au pire moment sont temporairement tombés à 700 €. En gros, ça te montre jusqu'où ça peut secouer en cas de krach.",
+  },
+};
 
 function formatFrDecimals(text?: string | null): string {
   if (!text) return "";
   return text.replace(/(\d)\.(\d)/g, "$1,$2");
 }
 
-function CircularGauge({ pillar, featured = false }: CircularGaugeProps) {
+function CircularGauge({ pillar, featured = false, tooltipText, tooltipExample }: CircularGaugeProps) {
   const score = isValidNumber(pillar.score) ? pillar.score : null;
   const tone = getToneClasses(pillar.tone);
   const radius = 26;
   const circumference = 2 * Math.PI * radius;
   const progress = score !== null ? (Math.max(0, Math.min(100, score)) / 100) * circumference : 0;
+  const fallbackTip = PILLAR_TOOLTIPS[pillar.label];
+  const tipText = tooltipText ?? fallbackTip?.text;
+  const tipExample = tooltipExample ?? fallbackTip?.example;
 
   return (
     <div
-      title={pillar.explanation}
       className={cn(
         "flex items-center gap-3.5 rounded-2xl border p-3.5 transition-colors",
         featured
@@ -68,7 +126,10 @@ function CircularGauge({ pillar, featured = false }: CircularGaugeProps) {
       </div>
 
       <div className="min-w-0 flex-1">
-        <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">{pillar.label}</p>
+        <div className="flex items-center gap-1">
+          <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">{pillar.label}</p>
+          {tipText && <InfoTooltip text={tipText} example={tipExample} />}
+        </div>
         <p className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400 break-words">
           {formatFrDecimals(pillar.explanation)}
         </p>
@@ -103,7 +164,7 @@ export function ScoreBanner({ scores, currency }: { scores: ScoresBundle; curren
                 className="border-amber-300 bg-amber-100/90 font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/80 dark:text-amber-200"
                 title={
                   scores.cycle_peak_reason ||
-                  "Marge nette actuelle nettement supérieure à sa moyenne 5 ans ou exercice en perte récent."
+                  "Marge nette actuelle supérieure à 1,5x sa médiane des 5 dernières années."
                 }
               >
                 ⚠️ Haut de cycle / Marges atypiques

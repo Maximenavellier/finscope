@@ -128,7 +128,7 @@ export function ScreenerTable({ items, sortBy, sortDir, onSort }: ScreenerTableP
                             className="border-amber-300 bg-amber-100/90 px-1.5 py-0 text-[10px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/80 dark:text-amber-200"
                             title={
                               item.cycle_peak_reason ||
-                              "Marge nette actuelle atypique vs moyenne 5 ans ou perte récente."
+                              "Marge nette actuelle supérieure à 1,5x sa médiane des 5 dernières années."
                             }
                           >
                             ⚠️ Haut de cycle / Marges atypiques

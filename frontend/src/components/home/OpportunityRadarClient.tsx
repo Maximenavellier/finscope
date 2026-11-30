@@ -519,7 +519,10 @@ export function OpportunityRadarClient() {
                     <th className="px-4 py-3 text-right">
                       <span className="inline-flex items-center gap-1">
                         Signal
-                        <InfoTooltip text="Zone d'achat : Note ≥ 70 et cours sous le Prix Juste. À surveiller : proche du prix juste. Patienter / Cher : nettement au-dessus du prix juste." />
+                        <InfoTooltip
+                          text="Zone d'achat : Note ≥ 70 et cours sous le Prix Juste. À surveiller : proche du prix juste. Patienter / Cher : nettement au-dessus du prix juste."
+                          example="Exemple : Une action notée 78/100 qui cote 85 € pour un Prix Juste de 110 € (-23 % de décote) passe en « Zone d'achat ». En gros, ça repère les bonnes entreprises actuellement en solde."
+                        />
                       </span>
                     </th>
                   </tr>

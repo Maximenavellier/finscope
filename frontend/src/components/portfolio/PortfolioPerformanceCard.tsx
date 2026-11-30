@@ -542,6 +542,7 @@ export function PortfolioPerformanceCard({
         scaleMode === "value" ? "" : ` · Indice : ${data?.benchmark_name || benchmark}`
       }`}
       tooltip="Mesure la vraie performance de votre portefeuille en TWR (Time-Weighted Return) : chaque titre entre à sa date d'achat sans créer de faux saut lorsque vous ajoutez du capital. Le mode Patrimoine compare directement votre capital investi à la valeur actuelle."
+      tooltipExample="Exemple : Si tu pars de 100 et arrives à 125 pendant que le S&P 500 passe à 118, tu as battu l'indice de +7 points. En gros, tu vois si tes choix d'actions battent un simple ETF."
       option={compactOption}
       modalOption={modalOption}
       topControls={topControls}

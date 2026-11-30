@@ -126,7 +126,10 @@ export function DcaAssistantCard({ refreshSignal = 0 }: DcaAssistantCardProps) {
           <CardTitle className="flex items-center gap-2 text-base">
             <Wallet className="h-4 w-4 text-blue-600 dark:text-blue-400" />
             <span>Assistant Investissement (DCA / Ponctuel)</span>
-            <InfoTooltip text="Calcule comment répartir votre cash disponible sans jamais vendre : soit en rééquilibrage pur vers votre cible ETF/Actions, soit en mode Opportuniste pour profiter des fortes décotes (/100 ≥ 75 et prix ≤ -15 % du Prix Juste)." />
+            <InfoTooltip
+              text="Calcule comment répartir votre cash disponible sans jamais vendre : soit en rééquilibrage pur vers votre cible ETF/Actions, soit en mode Opportuniste pour profiter des fortes décotes (/100 ≥ 75 et prix ≤ -15 % du Prix Juste)."
+              example="Exemple : Tu verses 500 € ce mois-ci avec une cible 70 % ETF / 30 % Actions. L'assistant te dit exactement combien mettre sur chaque ligne (ex. 350 € ETF, 150 € sur ta meilleure action décotée). En gros, un copilote automatique pour ton virement mensuel."
+            />
           </CardTitle>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Sachez exactement quoi acheter et combien mettre sur chaque enveloppe dès que vous avez du cash.

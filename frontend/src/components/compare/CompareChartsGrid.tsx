@@ -624,7 +624,8 @@ export function CompareChartsGrid({
         <ExpandableChartCard
           title="Performance Boursière Comparée"
           subtitle={`Base ${priceScale === "base100" ? "100" : "0 %"} sur période commune (${PRICE_PERIODS.find((p) => p.key === pricePeriod)?.label || pricePeriod})`}
-          tooltip="Aligne les deux titres à la même date de départ pour comparer qui a le plus progressé sur la période choisie."
+          tooltip="Aligne les deux titres à la même date de départ pour comparer leur performance boursière sur la période choisie."
+          tooltipExample="Exemple : 100 € placés le même jour dans les deux actions deviennent 180 € sur A contre 135 € sur B. En gros, la courbe la plus haute a fait le plus grossir ton argent."
           option={priceChart.compact}
           modalOption={priceChart.modal}
           hasData={priceChart.hasData}
@@ -696,7 +697,8 @@ export function CompareChartsGrid({
         <ExpandableChartCard
           title="Radar des 4 Piliers (/100)"
           subtitle="Valorisation, Croissance, Qualité et Santé"
-          tooltip="Compare d'un coup d'œil les forces et faiblesses de chaque pizzeria : qui est la plus rentable, la plus saine ou la moins chère ?"
+          tooltip="Superpose les notes sur 100 des deux entreprises sur les 4 piliers fondamentaux."
+          tooltipExample="Exemple : Si A couvre plus de surface en Qualité et Santé mais B gagne en Valorisation, A est plus solide et B est moins chère. En gros, tu repères les forces et faiblesses en un clin d'œil."
           option={radarChart.option}
           hasData={radarChart.hasData}
           emptyMessage="Le radar des 4 piliers s'applique uniquement lorsque les deux titres sont des actions."
@@ -720,7 +722,8 @@ export function CompareChartsGrid({
           <ExpandableChartCard
             title="Croissance Chiffre d'affaires & Bénéfices"
             subtitle={growthScale === "base100" ? "Base 100 (même échelle)" : "Croissance annuelle (%)"}
-            tooltip="Permet de comparer une grande pizzeria et une petite sur la même échelle : qui fait grandir ses ventes et profits le plus vite ?"
+            tooltip="Normalise le chiffre d'affaires et les bénéfices sur une base commune (Base 100 ou % annuel) pour comparer leur rythme de progression."
+            tooltipExample="Exemple : Une petite pizzeria qui passe de 100 à 200 (+100 %) bat une géante qui passe de 100 à 130 (+30 %). En gros, ça met David et Goliath sur la même ligne de départ."
             option={growthChart.compact}
             modalOption={growthChart.modal}
             hasData={growthChart.hasData}
@@ -781,7 +784,8 @@ export function CompareChartsGrid({
           <ExpandableChartCard
             title="Évolution des Marges (%)"
             subtitle="Qui garde le plus de profit par euro vendu"
-            tooltip="Compare ce qu'il reste réellement dans la caisse sur chaque pizza vendue (marge nette, opérationnelle ou brute)."
+            tooltip="Compare l'évolution historique des marges (nette, opérationnelle ou brute) des deux entreprises."
+            tooltipExample="Exemple : Sur une pizza à 10 €, A garde 2 € de bénéfice net (20 %) contre 0,80 € pour B (8 %). En gros, la courbe du dessus transforme bien mieux ses ventes en profit."
             option={marginsChart.compact}
             modalOption={marginsChart.modal}
             hasData={marginsChart.hasData}
@@ -839,7 +843,8 @@ export function CompareChartsGrid({
                 ? "Progression du Free Cash Flow (Base 100)"
                 : `Rendement historique ${profitMetric.toUpperCase()} (%)`
             }
-            tooltip="Compare le vrai cash généré après investissements (Base 100) ou l'efficacité du capital investi (ROE / ROIC > 15 % = très bon signe)."
+            tooltip="Compare la génération de Free Cash Flow (Base 100) ou l'efficacité du capital investi (ROE / ROIC en %)."
+            tooltipExample="Exemple : Un ROIC de 22 % contre 9 % signifie que chaque 100 € réinvestis rapportent 22 €/an chez A contre 9 €/an chez B. En gros, au-dessus de 15 %, l'argent travaille très fort."
             option={profitChart.compact}
             modalOption={profitChart.modal}
             hasData={profitChart.hasData}
@@ -877,7 +882,8 @@ export function CompareChartsGrid({
           <ExpandableChartCard
             title="Historique de Valorisation (PER)"
             subtitle="Années de bénéfices payées dans le temps"
-            tooltip="Combien d'années de bénéfices coûte chaque pizzeria au fil du temps : la courbe la plus basse est généralement la moins chère."
+            tooltip="Compare l'évolution du ratio Cours / Bénéfice (PER) des deux titres au fil des exercices."
+            tooltipExample="Exemple : A cote 15x ses bénéfices contre 28x pour B. En gros, la courbe la plus basse coûte moins d'années de bénéfices à l'achat."
             option={peChart.compact}
             modalOption={peChart.modal}
             hasData={peChart.hasData}
