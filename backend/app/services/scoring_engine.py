@@ -392,11 +392,15 @@ def _extract_forward_growth(
     if candidates:
         return round(sum(candidates) / len(candidates), 4)
 
-    # Fallback: derive YoY growth from avg estimates (+1y vs 0y, or 0y vs latest actual)
+    # Fallback: derive YoY growth from avg estimates (+1y vs 0y, +1y vs latest actual, or 0y vs latest actual)
     avg_0y = safe_float((bucket.get("0y") or {}).get("avg"))
     avg_1y = safe_float((bucket.get("+1y") or {}).get("avg"))
     if avg_0y is not None and avg_0y > 0 and avg_1y is not None:
         g = compute_percent_change(avg_0y, avg_1y)
+        if g is not None and -0.90 <= g <= 3.0:
+            return round(g, 4)
+    if latest_actual is not None and latest_actual > 0 and avg_1y is not None:
+        g = compute_percent_change(latest_actual, avg_1y)
         if g is not None and -0.90 <= g <= 3.0:
             return round(g, 4)
     if latest_actual is not None and latest_actual > 0 and avg_0y is not None:
@@ -471,23 +475,44 @@ def extract_equity_metrics(quote: dict[str, Any], fundamentals: dict[str, Any]) 
     """Extract unified current multiples, forward estimates, historical averages, growth, margins, and health."""
     annual = fundamentals.get("annual") or []
     latest = annual[-1] if annual else {}
+    ttm = fundamentals.get("ttm") if isinstance(fundamentals.get("ttm"), dict) else {}
     estimates = fundamentals.get("estimates") or {}
 
     price = safe_float(quote.get("price"))
     market_cap = safe_float(quote.get("market_cap"))
     ev = safe_float(quote.get("enterprise_value"))
 
+    eps_current = _first_not_none(ttm.get("eps"), latest.get("eps"))
+
     pe = safe_float(quote.get("pe"))
     if pe is None and price is not None and price > 0:
-        eps_latest = safe_float(latest.get("eps"))
-        if eps_latest is not None and eps_latest > 0:
-            pe = round(price / eps_latest, 2)
+        if eps_current is not None and eps_current > 0:
+            pe = round(price / eps_current, 2)
+    if eps_current is None and price is not None and price > 0 and pe is not None and pe > 0:
+        eps_current = price / pe
 
+    # Forward P/E fallback: quote.forward_pe -> price / forward_eps -> price / analyst N+1 (or 0y) EPS estimate
+    forward_eps = safe_float(quote.get("forward_eps"))
     forward_pe = safe_float(quote.get("forward_pe"))
+    if (forward_pe is None or forward_pe <= 0) and price is not None and price > 0:
+        if forward_eps is not None and forward_eps > 0:
+            forward_pe = round(price / forward_eps, 2)
+        else:
+            eps_est_bucket = estimates.get("eps") if isinstance(estimates, dict) else None
+            if isinstance(eps_est_bucket, dict):
+                for est_key in ("+1y", "0y"):
+                    row = eps_est_bucket.get(est_key)
+                    if isinstance(row, dict):
+                        est_eps = safe_float(row.get("avg"))
+                        if est_eps is not None and est_eps > 0:
+                            forward_pe = round(price / est_eps, 2)
+                            if forward_eps is None:
+                                forward_eps = est_eps
+                            break
 
     p_fcf: Optional[float] = None
-    latest_fcf = safe_float(latest.get("free_cash_flow"))
-    fcf_ps = safe_float(latest.get("fcf_per_share"))
+    latest_fcf = _first_not_none(ttm.get("free_cash_flow"), latest.get("free_cash_flow"))
+    fcf_ps = _first_not_none(ttm.get("fcf_per_share"), latest.get("fcf_per_share"))
     fcf_info = safe_float(quote.get("free_cashflow_info"))
     if market_cap is not None and market_cap > 0 and latest_fcf is not None and latest_fcf > 0:
         p_fcf = round(market_cap / latest_fcf, 2)
@@ -496,29 +521,62 @@ def extract_equity_metrics(quote: dict[str, Any], fundamentals: dict[str, Any]) 
     elif market_cap is not None and market_cap > 0 and fcf_info is not None and fcf_info > 0:
         p_fcf = round(market_cap / fcf_info, 2)
 
+    # EV/EBITDA fallback: quote.ev_to_ebitda -> (enterpriseValue or (marketCap + totalDebt - totalCash)) / ebitda
     ev_ebitda = safe_float(quote.get("ev_to_ebitda"))
-    if ev_ebitda is None and ev is not None and ev > 0:
-        latest_ebitda = _first_not_none(latest.get("ebitda"), quote.get("ebitda_info"))
-        if latest_ebitda is not None and latest_ebitda > 0:
-            ev_ebitda = round(ev / latest_ebitda, 2)
+    if ev_ebitda is None or ev_ebitda <= 0:
+        ev_for_ratio = ev if (ev is not None and ev > 0) else None
+        if ev_for_ratio is None and market_cap is not None and market_cap > 0:
+            td_val = _first_not_none(ttm.get("total_debt"), latest.get("total_debt"), quote.get("total_debt_info"))
+            tc_val = _first_not_none(ttm.get("cash"), latest.get("cash"), quote.get("total_cash_info"))
+            if td_val is not None or tc_val is not None:
+                computed_ev = market_cap + (td_val or 0.0) - (tc_val or 0.0)
+                if computed_ev > 0:
+                    ev_for_ratio = computed_ev
+        latest_ebitda = _first_not_none(ttm.get("ebitda"), latest.get("ebitda"), quote.get("ebitda_info"))
+        if ev_for_ratio is not None and ev_for_ratio > 0 and latest_ebitda is not None and latest_ebitda > 0:
+            ev_ebitda = round(ev_for_ratio / latest_ebitda, 2)
+        else:
+            ev_ebitda = None
 
-    # Forward growth estimates (analyst consensus, or implied from PE / Forward PE)
+    raw_peg = safe_float(quote.get("peg"))
+    peg = raw_peg if (raw_peg is not None and raw_peg > 0) else None
+
+    # Forward EPS growth fallbacks:
+    # 1. Explicit quote.forward_eps_growth
+    # 2. Analyst estimates (N+1 / 0y growth or avg vs current EPS)
+    # 3. forward_eps vs current EPS
+    # 4. Implied from PE / Forward PE - 1
+    # 5. Deduced from PE / PEG (or Forward PE / PEG)
     forward_eps_growth = _first_not_none(
         quote.get("forward_eps_growth"),
-        _extract_forward_growth(estimates, "eps", safe_float(latest.get("eps"))),
+        _extract_forward_growth(estimates, "eps", eps_current),
     )
+    if (
+        forward_eps_growth is None
+        and forward_eps is not None
+        and eps_current is not None
+        and eps_current > 0
+    ):
+        g_fe = compute_percent_change(eps_current, forward_eps)
+        if g_fe is not None and -0.80 <= g_fe <= 2.0:
+            forward_eps_growth = round(g_fe, 4)
     if forward_eps_growth is None and pe is not None and pe > 0 and forward_pe is not None and forward_pe > 0:
         implied_g = (pe / forward_pe) - 1.0
         if -0.80 <= implied_g <= 2.0:
             forward_eps_growth = round(implied_g, 4)
+    if forward_eps_growth is None and peg is not None and peg > 0:
+        ref_pe = _first_not_none(forward_pe, pe)
+        if ref_pe is not None and ref_pe > 0:
+            peg_implied_g = (ref_pe / peg) / 100.0
+            if 0.005 <= peg_implied_g <= 2.0:
+                forward_eps_growth = round(peg_implied_g, 4)
 
     forward_rev_growth = _first_not_none(
         quote.get("forward_rev_growth"),
-        _extract_forward_growth(estimates, "revenue", safe_float(latest.get("revenue"))),
+        _extract_forward_growth(estimates, "revenue", _first_not_none(ttm.get("revenue"), latest.get("revenue"))),
     )
 
-    peg = safe_float(quote.get("peg"))
-    if (peg is None or peg <= 0) and forward_pe is not None and forward_pe > 0:
+    if peg is None and forward_pe is not None and forward_pe > 0:
         if forward_eps_growth is not None and forward_eps_growth > 0.01:
             peg = round(forward_pe / (forward_eps_growth * 100.0), 2)
 
@@ -849,10 +907,6 @@ def score_equity(
         glong = _first_not_none(m.get(k3), m.get(k5))
         if g1 is not None and glong is not None:
             deltas.append(g1 - glong)
-    if m.get("forward_eps_growth") is not None:
-        glong_eps = _first_not_none(m.get("eps_growth_3y"), m.get("eps_growth_5y"), m.get("eps_growth_1y"))
-        if glong_eps is not None:
-            deltas.append(m["forward_eps_growth"] - glong_eps)
 
     growth_trend = "Stable"
     dyn_score: Optional[float] = None

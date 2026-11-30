@@ -3,7 +3,8 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
-from app.services.scoring_engine import score_equity, score_etf
+from app.services.market_data import MarketDataService
+from app.services.scoring_engine import extract_equity_metrics, score_equity, score_etf
 
 
 def _make_price_series(start_price: float, end_price: float, years: int = 5):
@@ -340,3 +341,111 @@ def test_cycle_peak_warning_badge_non_destructive():
     steady_res = score_equity(steady_quote, steady_funds)
     assert steady_res["cycle_peak_warning"] is False
     assert steady_res["cycle_peak_reason"] is None
+
+
+def test_european_stock_fallbacks_ev_ebitda_dividend_forward_pe_and_growth():
+    """Verify fallback calculations for EV/EBITDA, dividend yield, forward P/E, and forward EPS growth."""
+    # 1. EV/EBITDA fallback: (marketCap + totalDebt - totalCash) / ebitda
+    ev, ev_ebitda = MarketDataService._compute_ev_to_ebitda_fallback(
+        raw_ev_to_ebitda=None,
+        enterprise_value=None,
+        market_cap=120e9,
+        total_debt=15e9,
+        total_cash=5e9,
+        ebitda=10e9,
+    )
+    assert ev == 130e9
+    assert ev_ebitda == 13.0
+
+    # 2. Dividend yield fallback: trailingAnnualDividendYield -> dividendRate / price
+    dy_trailing = MarketDataService._compute_dividend_yield_fallback(
+        raw_yield=None,
+        trailing_yield=0.0215,
+        dividend_rate=3.5,
+        price=200.0,
+    )
+    assert dy_trailing == 0.0215
+    dy_computed = MarketDataService._compute_dividend_yield_fallback(
+        raw_yield=None,
+        trailing_yield=None,
+        dividend_rate=3.5,
+        price=200.0,
+    )
+    assert dy_computed == 0.0175
+
+    # 3. Forward P/E via forward_eps & EV/EBITDA via fundamentals when quote lacks them
+    eu_quote = {
+        "ticker": "SU.PA",
+        "sector": "Industrials",
+        "price": 220.0,
+        "market_cap": 125e9,
+        "pe": 25.0,
+        "forward_pe": None,
+        "forward_eps": 11.0,
+        "ev_to_ebitda": None,
+        "enterprise_value": None,
+    }
+    eu_funds = {
+        "available": True,
+        "annual": [
+            {
+                "period_end": "2024-12-31",
+                "fiscal_year": 2024,
+                "revenue": 36e9,
+                "eps": 8.0,
+                "ebitda": 7.5e9,
+                "total_debt": 14e9,
+                "cash": 4e9,
+                "net_margin": 0.11,
+            },
+            {
+                "period_end": "2025-12-31",
+                "fiscal_year": 2025,
+                "revenue": 39e9,
+                "eps": 8.8,
+                "ebitda": 9.0e9,
+                "total_debt": 15e9,
+                "cash": 5e9,
+                "gross_margin": 0.42,
+                "op_margin": 0.18,
+                "net_margin": 0.12,
+                "roe": 0.19,
+            },
+        ],
+    }
+    m = extract_equity_metrics(eu_quote, eu_funds)
+    assert m["forward_pe"] == 20.0  # 220 / 11
+    assert m["ev_ebitda"] == 15.0  # (125 + 15 - 5) / 9
+    assert m["forward_eps_growth"] == 0.25  # (11 - 8.8) / 8.8
+    assert m["peg"] == 0.8  # 20 / 25
+
+    # 4. Forward EPS growth deduced from PE / PEG when forward_pe and estimates are absent
+    peg_only_quote = {
+        "ticker": "EUPEG.PA",
+        "sector": "Industrials",
+        "price": 100.0,
+        "pe": 24.0,
+        "forward_pe": None,
+        "peg": 1.2,
+    }
+    m_peg = extract_equity_metrics(peg_only_quote, {"available": True, "annual": []})
+    assert m_peg["forward_eps_growth"] == 0.2  # (24 / 1.2) / 100 = 20%
+
+    # 5. Proportional weight redistribution: missing forward_pe, peg, roic, fcf_conversion must not penalize
+    sparse_eu_quote = {
+        "ticker": "SPARSE.PA",
+        "sector": "Industrials",
+        "price": 100.0,
+        "market_cap": 10e9,
+        "pe": 14.0,  # cheap vs Industrials median (20.0)
+        "forward_pe": None,
+        "peg": None,
+        "net_margin": 0.12,  # strong vs Industrials median (8%)
+        "roe": 0.21,  # strong vs Industrials median (15%)
+        "revenue_growth_info": 0.11,  # strong vs Industrials median (6%)
+    }
+    sparse_res = score_equity(sparse_eu_quote, {"available": True, "annual": []})
+    assert sparse_res["valuation"]["score"] >= 75.0
+    assert sparse_res["quality"]["score"] >= 80.0
+    assert sparse_res["growth"]["score"] >= 70.0
+    assert sparse_res["global"]["score"] >= 75.0

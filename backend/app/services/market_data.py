@@ -1214,6 +1214,67 @@ class MarketDataService:
         target_eps = future_eps[1] if len(future_eps) >= 2 else future_eps[0]
         return round(price / target_eps, 2)
 
+    def _compute_forward_pe_from_fundamentals_cache(
+        self, db: Session, sym: str, price: Optional[float]
+    ) -> Optional[float]:
+        if price is None or price <= 0:
+            return None
+        cached_f = cache_service.get(db, f"fundamentals:{sym}", allow_stale=True)
+        if cached_f is None or not isinstance(cached_f.payload, dict):
+            return None
+        eps_est = (cached_f.payload.get("estimates") or {}).get("eps") or {}
+        if not isinstance(eps_est, dict):
+            return None
+        for key in ("+1y", "0y"):
+            row = eps_est.get(key)
+            if isinstance(row, dict):
+                avg_eps = safe_float(row.get("avg"))
+                if avg_eps is not None and avg_eps > 0:
+                    return round(price / avg_eps, 2)
+        return None
+
+    @staticmethod
+    def _compute_ev_to_ebitda_fallback(
+        *,
+        raw_ev_to_ebitda: Optional[float],
+        enterprise_value: Optional[float],
+        market_cap: Optional[float],
+        total_debt: Optional[float],
+        total_cash: Optional[float],
+        ebitda: Optional[float],
+    ) -> tuple[Optional[float], Optional[float]]:
+        """Return (enterprise_value, ev_to_ebitda) using (marketCap + totalDebt - totalCash) / ebitda fallback."""
+        ev = enterprise_value if (enterprise_value is not None and enterprise_value > 0) else None
+        if ev is None and market_cap is not None and market_cap > 0:
+            if total_debt is not None or total_cash is not None:
+                computed_ev = market_cap + (total_debt or 0.0) - (total_cash or 0.0)
+                if computed_ev > 0:
+                    ev = computed_ev
+
+        ev_ebitda = raw_ev_to_ebitda if (raw_ev_to_ebitda is not None and raw_ev_to_ebitda > 0) else None
+        if ev_ebitda is None and ev is not None and ev > 0 and ebitda is not None and ebitda > 0:
+            ev_ebitda = round(ev / ebitda, 2)
+        return ev, ev_ebitda
+
+    @staticmethod
+    def _compute_dividend_yield_fallback(
+        *,
+        raw_yield: Optional[float],
+        trailing_yield: Optional[float],
+        dividend_rate: Optional[float],
+        price: Optional[float],
+    ) -> Optional[float]:
+        """Return dividend yield (decimal when computed) using dividendYield -> trailingAnnualDividendYield -> dividendRate / price."""
+        if raw_yield is not None and raw_yield > 0:
+            return raw_yield
+        if trailing_yield is not None and trailing_yield > 0:
+            return trailing_yield
+        if dividend_rate is not None and dividend_rate > 0 and price is not None and price > 0:
+            ratio = dividend_rate / price
+            if 0.0 < ratio <= 0.30:
+                return round(ratio, 5)
+        return None
+
     @staticmethod
     def _extract_finnhub_metric_fallbacks(metric: dict[str, Any]) -> dict[str, Optional[float]]:
         def _pct_to_dec(val: Any) -> Optional[float]:
@@ -1308,11 +1369,44 @@ class MarketDataService:
                         repaired = True
 
             if payload.get("forward_pe") is None:
-                est_fpe = self._compute_forward_pe_from_analysts_cache(
-                    db, sym, safe_float(payload.get("price"))
+                px_val = safe_float(payload.get("price"))
+                fwd_eps = safe_float(payload.get("forward_eps"))
+                if px_val is not None and px_val > 0 and fwd_eps is not None and fwd_eps > 0:
+                    payload["forward_pe"] = round(px_val / fwd_eps, 2)
+                    repaired = True
+                else:
+                    est_fpe = self._compute_forward_pe_from_analysts_cache(
+                        db, sym, px_val
+                    ) or self._compute_forward_pe_from_fundamentals_cache(db, sym, px_val)
+                    if est_fpe is not None:
+                        payload["forward_pe"] = est_fpe
+                        repaired = True
+
+            if payload.get("ev_to_ebitda") is None:
+                ev_val, ev_ebitda_val = self._compute_ev_to_ebitda_fallback(
+                    raw_ev_to_ebitda=safe_float(payload.get("ev_to_ebitda")),
+                    enterprise_value=safe_float(payload.get("enterprise_value")),
+                    market_cap=safe_float(payload.get("market_cap")),
+                    total_debt=safe_float(payload.get("total_debt_info")),
+                    total_cash=safe_float(payload.get("total_cash_info")),
+                    ebitda=safe_float(payload.get("ebitda_info")),
                 )
-                if est_fpe is not None:
-                    payload["forward_pe"] = est_fpe
+                if ev_val is not None and payload.get("enterprise_value") is None:
+                    payload["enterprise_value"] = ev_val
+                    repaired = True
+                if ev_ebitda_val is not None:
+                    payload["ev_to_ebitda"] = ev_ebitda_val
+                    repaired = True
+
+            if payload.get("dividend_yield") is None:
+                dy_val = self._compute_dividend_yield_fallback(
+                    raw_yield=safe_float(payload.get("dividend_yield")),
+                    trailing_yield=None,
+                    dividend_rate=safe_float(payload.get("dividend_rate")),
+                    price=safe_float(payload.get("price")),
+                )
+                if dy_val is not None:
+                    payload["dividend_yield"] = dy_val
                     repaired = True
 
         if payload.get("fifty_two_week_high") is None or payload.get("fifty_two_week_low") is None:
@@ -1629,7 +1723,16 @@ class MarketDataService:
             fx_to_eur_rate, price_eur = self._compute_eur_estimate_fields(db, currency, price)
 
             pe_val = safe_float(info.get("trailingPE"))
+            forward_eps_val = safe_float(info.get("forwardEps"))
             forward_pe_val = safe_float(info.get("forwardPE"))
+            if (
+                forward_pe_val is None
+                and price is not None
+                and price > 0
+                and forward_eps_val is not None
+                and forward_eps_val > 0
+            ):
+                forward_pe_val = round(price / forward_eps_val, 2)
             high_52w_val = safe_float(info.get("fiftyTwoWeekHigh")) or fast_year_high
             low_52w_val = safe_float(info.get("fiftyTwoWeekLow")) or fast_year_low
             gross_margin_val = safe_float(info.get("grossMargins"))
@@ -1675,7 +1778,28 @@ class MarketDataService:
                         roe_val = fb["roe"]
 
             if asset_type != "ETF" and forward_pe_val is None:
-                forward_pe_val = self._compute_forward_pe_from_analysts_cache(db, sym, price)
+                forward_pe_val = self._compute_forward_pe_from_analysts_cache(
+                    db, sym, price
+                ) or self._compute_forward_pe_from_fundamentals_cache(db, sym, price)
+
+            market_cap_val = safe_float(info.get("marketCap")) or fast_mcap
+            total_cash_val = safe_float(info.get("totalCash"))
+            total_debt_val = safe_float(info.get("totalDebt"))
+            ebitda_val = safe_float(info.get("ebitda"))
+            ev_val, ev_to_ebitda_val = self._compute_ev_to_ebitda_fallback(
+                raw_ev_to_ebitda=safe_float(info.get("enterpriseToEbitda")),
+                enterprise_value=safe_float(info.get("enterpriseValue")),
+                market_cap=market_cap_val,
+                total_debt=total_debt_val,
+                total_cash=total_cash_val,
+                ebitda=ebitda_val,
+            )
+            dividend_yield_val = self._compute_dividend_yield_fallback(
+                raw_yield=safe_float(info.get("dividendYield")),
+                trailing_yield=safe_float(info.get("trailingAnnualDividendYield")),
+                dividend_rate=dividend_rate,
+                price=price,
+            )
 
             payload: dict[str, Any] = {
                 "ticker": sym,
@@ -1696,15 +1820,16 @@ class MarketDataService:
                 "day_change": day_change,
                 "day_change_pct": day_change_pct,
                 "change_1y_pct": change_1y_pct,
-                "market_cap": safe_float(info.get("marketCap")) or fast_mcap,
-                "enterprise_value": safe_float(info.get("enterpriseValue")),
+                "market_cap": market_cap_val,
+                "enterprise_value": ev_val,
                 "shares_outstanding": safe_float(info.get("sharesOutstanding")),
                 "pe": pe_val,
                 "forward_pe": forward_pe_val,
+                "forward_eps": forward_eps_val,
                 "peg": safe_float(info.get("pegRatio")) or safe_float(info.get("trailingPegRatio")),
                 "price_to_book": safe_float(info.get("priceToBook")),
-                "ev_to_ebitda": safe_float(info.get("enterpriseToEbitda")),
-                "dividend_yield": safe_float(info.get("dividendYield")),
+                "ev_to_ebitda": ev_to_ebitda_val,
+                "dividend_yield": dividend_yield_val,
                 "dividend_rate": dividend_rate,
                 "ex_dividend_date": ex_dividend_date,
                 "beta": safe_float(info.get("beta")),
@@ -1722,10 +1847,10 @@ class MarketDataService:
                 "earnings_growth_info": safe_float(info.get("earningsGrowth")),
                 "current_ratio_info": safe_float(info.get("currentRatio")),
                 "debt_to_equity_info": safe_float(info.get("debtToEquity")),
-                "total_cash_info": safe_float(info.get("totalCash")),
-                "total_debt_info": safe_float(info.get("totalDebt")),
+                "total_cash_info": total_cash_val,
+                "total_debt_info": total_debt_val,
                 "free_cashflow_info": safe_float(info.get("freeCashflow")),
-                "ebitda_info": safe_float(info.get("ebitda")),
+                "ebitda_info": ebitda_val,
                 # ETF-specific fields
                 "expense_ratio": expense_ratio,
                 "total_assets": safe_float(info.get("totalAssets")),

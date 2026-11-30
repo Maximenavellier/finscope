@@ -34,6 +34,7 @@ from app.services.scoring_engine import (
 )
 from app.services.decision_engine import detect_red_flags
 from app.services.valuation_engine import calculate_fair_value, compute_default_fair_value
+from app.utils.math_utils import safe_float, utc_now
 
 router = APIRouter(prefix="/api/stocks", tags=["stocks"])
 
@@ -171,10 +172,65 @@ def get_stock_overview(
             red_flags: list[dict[str, Any]] = []
         else:
             fundamentals = market_data_service.get_fundamentals(db, sym, refresh=refresh)
+            # If yfinance estimates are empty, enrich from cached analysts forecasts (zero network calls)
+            est_eps = ((fundamentals.get("estimates") or {}).get("eps") or {})
+            if not est_eps:
+                cached_an = cache_service.get(db, f"analysts:{sym}", allow_stale=True)
+                if cached_an is not None and isinstance(cached_an.payload, dict):
+                    future_pts = [
+                        pt
+                        for pt in (cached_an.payload.get("eps_forecasts") or [])
+                        if not pt.get("is_actual") and safe_float(pt.get("avg")) is not None
+                    ]
+                    if future_pts:
+                        synth_eps: dict[str, Any] = {}
+                        synth_eps["0y"] = {"avg": safe_float(future_pts[0].get("avg"))}
+                        if len(future_pts) >= 2:
+                            synth_eps["+1y"] = {"avg": safe_float(future_pts[1].get("avg"))}
+                        fundamentals = {
+                            **fundamentals,
+                            "estimates": {
+                                **(fundamentals.get("estimates") or {}),
+                                "eps": synth_eps,
+                            },
+                        }
+
             sector_avg = get_cached_sector_averages(
                 db, quote.get("sector"), quote.get("industry"), sym
             )
             scores = score_equity(quote, fundamentals, sector_averages=sector_avg)
+
+            # Backfill missing quote display fields from computed metrics & fundamentals
+            quote_out = dict(quote)
+            sc_metrics = scores.get("metrics") or {}
+            if quote_out.get("forward_pe") is None and sc_metrics.get("forward_pe") is not None:
+                quote_out["forward_pe"] = sc_metrics["forward_pe"]
+            if quote_out.get("ev_to_ebitda") is None and sc_metrics.get("ev_ebitda") is not None:
+                quote_out["ev_to_ebitda"] = sc_metrics["ev_ebitda"]
+            if quote_out.get("peg") is None and sc_metrics.get("peg") is not None:
+                quote_out["peg"] = sc_metrics["peg"]
+            if quote_out.get("dividend_yield") is None:
+                px_val = safe_float(quote_out.get("price"))
+                div_rate = safe_float(quote_out.get("dividend_rate"))
+                if div_rate is not None and div_rate > 0 and px_val is not None and px_val > 0:
+                    ratio = div_rate / px_val
+                    if 0.0 < ratio <= 0.30:
+                        quote_out["dividend_yield"] = round(ratio, 5)
+                elif px_val is not None and px_val > 0:
+                    divs = fundamentals.get("dividends_annual") or []
+                    cur_yr = utc_now().year
+                    recent_divs = [
+                        d for d in divs
+                        if isinstance(d, dict)
+                        and (d.get("year") or 0) >= cur_yr - 2
+                        and (safe_float(d.get("dividend_per_share")) or 0.0) > 0
+                    ]
+                    if recent_divs:
+                        last_dps = safe_float(recent_divs[-1].get("dividend_per_share"))
+                        if last_dps is not None and 0.0 < (last_dps / px_val) <= 0.30:
+                            quote_out["dividend_yield"] = round(last_dps / px_val, 5)
+            quote = quote_out
+
             fair_value = compute_default_fair_value(quote, fundamentals)
             if (
                 scores.get("summary_badge") == "Leader sous-évalué"
