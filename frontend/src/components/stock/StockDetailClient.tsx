@@ -131,6 +131,9 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
         if (requestIdRef.current !== reqId) return;
         setOverview(ov);
         setLoading(false);
+        // Stop the refresh spinner as soon as the main overview ("Actualisé maintenant") is updated;
+        // secondary panels (charts, news, surprises, open tabs) continue refreshing quietly in background.
+        if (forceRefresh) setRefreshing(false);
 
         // Phase 2: Overview tab data staggered in batches of max 2 concurrent requests
         const [pxRes, shRes] = await Promise.allSettled([

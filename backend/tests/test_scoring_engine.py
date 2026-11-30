@@ -370,17 +370,17 @@ def test_european_stock_fallbacks_ev_ebitda_dividend_forward_pe_and_growth():
     assert ev == 130e9
     assert ev_ebitda == 13.0
 
-    # 2. Dividend yield fallback: trailingAnnualDividendYield -> dividendRate / price
+    # 2. Dividend yield fallback: dividendRate / price priority -> trailingAnnualDividendYield fallback
     dy_trailing = MarketDataService._compute_dividend_yield_fallback(
         raw_yield=None,
         trailing_yield=0.0215,
-        dividend_rate=3.5,
+        dividend_rate=None,
         price=200.0,
     )
     assert dy_trailing == 0.0215
     dy_computed = MarketDataService._compute_dividend_yield_fallback(
-        raw_yield=None,
-        trailing_yield=None,
+        raw_yield=1.75,
+        trailing_yield=0.0215,
         dividend_rate=3.5,
         price=200.0,
     )

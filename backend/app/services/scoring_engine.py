@@ -982,7 +982,10 @@ def score_equity(
     gl_v = global_score or 50.0
 
     if quality_score is not None and val_score is not None and q_v >= 70.0 and v_v >= 65.0:
-        badge, badge_tone = "Leader sous-évalué", "emerald"
+        if decline_penalty_applied:
+            badge, badge_tone = "Retournement à surveiller", "amber"
+        else:
+            badge, badge_tone = "Leader sous-évalué", "emerald"
     elif quality_score is not None and val_score is not None and q_v >= 70.0 and v_v < 45.0:
         badge, badge_tone = "Qualité chère", "amber"
     elif growth_score is not None and health_score is not None and g_v >= 70.0 and h_v < 50.0:

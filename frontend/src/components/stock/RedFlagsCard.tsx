@@ -13,14 +13,9 @@ interface RedFlagsCardProps {
 export function RedFlagsCard({ redFlags }: RedFlagsCardProps) {
   if (!redFlags || redFlags.length === 0) {
     return (
-      <div className="flex items-center">
-        <Badge
-          variant="emerald"
-          className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold"
-        >
-          <ShieldCheck className="h-3.5 w-3.5" />
-          <span>Aucun Red Flag détecté</span>
-        </Badge>
+      <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+        <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
+        <span>Aucun Red Flag détecté</span>
       </div>
     );
   }

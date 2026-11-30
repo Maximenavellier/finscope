@@ -248,6 +248,8 @@ def test_solidity_potential_duo_and_decline_circuit_breaker():
     )
     assert neg["decline_penalty_applied"] is True
     assert neg["potential"]["score"] <= 45.0
+    assert neg["summary_badge"] == "Retournement à surveiller"
+    assert neg["summary_tone"] == "amber"
     assert "Malus prévisions en baisse" in neg["global"]["explanation"]
     assert "Malus prévisions en baisse" in (neg["decline_penalty_reason"] or "")
     unpenalized_global = round(
@@ -258,6 +260,107 @@ def test_solidity_potential_duo_and_decline_circuit_breaker():
         1,
     )
     assert neg["global"]["score"] == round(max(0.0, unpenalized_global - 10.0), 1)
+
+
+def test_search_prioritizes_primary_us_and_eu_exchanges_over_bdr(client, db_session, monkeypatch):
+    monkeypatch.setattr(market_data_service, "_finnhub_get", lambda *args, **kwargs: None)
+
+    class FakeSearch:
+        def __init__(self, q, max_results=20):
+            self.quotes = [
+                {"symbol": "NIKE34.SA", "quoteType": "EQUITY", "shortname": "NIKE BDR", "exchange": "SAO"},
+                {"symbol": "NKE.MX", "quoteType": "EQUITY", "shortname": "NIKE Mexico", "exchange": "MEX"},
+                {"symbol": "NKE.BA", "quoteType": "EQUITY", "shortname": "NIKE CEDEAR", "exchange": "BUE"},
+                {"symbol": "NKE.SN", "quoteType": "EQUITY", "shortname": "NIKE Santiago", "exchange": "SGO"},
+                {"symbol": "NKE.DE", "quoteType": "EQUITY", "shortname": "NIKE Xetra", "exchange": "GER"},
+                {"symbol": "NKE", "quoteType": "EQUITY", "shortname": "NIKE, Inc.", "exchange": "NYQ"},
+            ]
+
+    monkeypatch.setattr("app.services.market_data.yf.Search", FakeSearch)
+
+    res = client.get("/api/search?q=NKE&limit=10")
+    assert res.status_code == 200
+    tickers = [it["ticker"] for it in res.json()["results"]]
+    assert tickers[0] == "NKE"
+    assert "NKE.DE" in tickers
+    assert tickers.index("NKE") < tickers.index("NKE.DE")
+    for bdr in ("NIKE34.SA", "NKE.MX", "NKE.BA", "NKE.SN"):
+        assert bdr not in tickers
+
+    # Explicit dot query still allows finding a secondary listing, while keeping primary exchanges above others
+    res_dot = client.get("/api/search?q=NKE.&limit=10")
+    assert res_dot.status_code == 200
+    dot_tickers = [it["ticker"] for it in res_dot.json()["results"]]
+    assert dot_tickers.index("NKE") < dot_tickers.index("NKE.DE") < dot_tickers.index("NKE.MX")
+
+
+def test_dividend_yield_fixes_yfinance_100x_bug_and_gbp_pence():
+    from app.services.market_data import MarketDataService
+
+    # VRT-like: yfinance sends dividendYield=0.16 (meaning 0.16%), dividendRate=0.29, price=188.39
+    dy_vrt = MarketDataService._compute_dividend_yield_fallback(
+        raw_yield=0.16,
+        trailing_yield=0.00112,
+        dividend_rate=0.29,
+        price=188.39,
+        currency="USD",
+    )
+    assert dy_vrt is not None
+    assert 0.0014 <= dy_vrt <= 0.0017  # ~0.154%, NOT 16%!
+
+    # Fallback when dividendRate is missing and raw_yield=0.16 (percentage points)
+    dy_fallback = MarketDataService._compute_dividend_yield_fallback(
+        raw_yield=0.16,
+        trailing_yield=None,
+        dividend_rate=None,
+        price=188.39,
+        currency="USD",
+    )
+    assert dy_fallback == 0.0016
+
+    # UK GBp pence stock (ULVR.L: price=4976.5 GBp = 49.765 GBP, dividendRate=1.56 GBP -> ~3.13%)
+    dy_uk = MarketDataService._compute_dividend_yield_fallback(
+        raw_yield=3.1,
+        trailing_yield=0.031,
+        dividend_rate=1.56,
+        price=4976.5,
+        currency="GBp",
+    )
+    assert dy_uk is not None
+    assert 0.030 <= dy_uk <= 0.033
+
+
+def test_financial_currency_conversion_scales_statements_and_preserves_ratios():
+    from app.services.market_data import MarketDataService
+
+    # TSM-like: TWD statements converted to USD (rate ~ 0.0315)
+    recs = [
+        {
+            "period_end": "2025-12-31",
+            "fiscal_year": 2025,
+            "revenue": 3_800e9,
+            "ebitda": 2_700e9,
+            "free_cash_flow": 1_000e9,
+            "total_debt": 1_060e9,
+            "cash": 2_760e9,
+            "net_debt": -1_700e9,
+            "eps": 327.0,
+            "fcf_per_share": 192.0,
+            "net_margin": 0.44,
+            "net_debt_ebitda": -0.63,
+            "shares_outstanding": 5.186e9,
+        }
+    ]
+    converted = MarketDataService._convert_statement_records_currency(recs, agg_rate=0.0315, per_share_rate=0.0315)
+    c = converted[0]
+    assert abs(c["free_cash_flow"] - 31.5e9) < 1e7
+    assert abs(c["ebitda"] - 85.05e9) < 1e7
+    assert abs(c["eps"] - 10.3005) < 0.01
+    assert c["net_margin"] == 0.44
+    assert c["net_debt_ebitda"] == -0.63
+    assert c["shares_outstanding"] == 5.186e9
+
+
 
 
 

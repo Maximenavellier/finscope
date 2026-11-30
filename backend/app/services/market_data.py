@@ -862,21 +862,50 @@ class MarketDataService:
         )
         return fx_to_eur, price_eur
 
+    _PRIMARY_US_EXCHANGES: tuple[str, ...] = (
+        "NMS", "NYQ", "NGM", "NCM", "ASE", "PCX", "BATS", "NASDAQ", "NYSE", "ARCA",
+    )
+    _PRIMARY_EU_SUFFIXES: tuple[str, ...] = (".PA", ".AS", ".DE", ".MI", ".SW", ".L")
+    _PRIMARY_EU_EXCHANGES: tuple[str, ...] = ("PAR", "AMS", "GER", "XETRA", "MIL", "EBS", "LSE", "LON")
+    _SECONDARY_BDR_SUFFIXES: tuple[str, ...] = (
+        ".SA", ".MX", ".BA", ".SN",
+        ".HA", ".SG", ".DU", ".MU", ".HM", ".BE", ".F",
+        ".RO", ".WA", ".BK", ".BO", ".VI", ".CL",
+    )
+
+    @classmethod
+    def _search_exchange_tier(cls, ticker: str, exchange: Optional[str]) -> int:
+        """0 = primary US, 1 = primary EU, 2 = other regular, 3 = secondary/BDR (.SA/.MX/.BA/.SN/etc.)."""
+        sym = (ticker or "").upper()
+        exch = (exchange or "").upper()
+        if any(sym.endswith(suf) for suf in cls._SECONDARY_BDR_SUFFIXES):
+            return 3
+        if "." not in sym or exch in cls._PRIMARY_US_EXCHANGES:
+            return 0
+        if any(sym.endswith(suf) for suf in cls._PRIMARY_EU_SUFFIXES) or exch in cls._PRIMARY_EU_EXCHANGES:
+            return 1
+        return 2
+
     def search_assets(self, db: Session, query: str, limit: int = 12) -> list[dict[str, Any]]:
         q = query.strip()
         if not q:
             rows = (
                 db.query(Asset)
                 .order_by(Asset.market_cap.desc().nullslast(), Asset.ticker.asc())
-                .limit(limit)
+                .limit(limit * 2)
                 .all()
             )
             if not rows:
                 seed_assets_metadata(db)
-                rows = db.query(Asset).limit(limit).all()
-            return [self._asset_to_search_item(row) for row in rows]
+                rows = db.query(Asset).limit(limit * 2).all()
+            items = [self._asset_to_search_item(row) for row in rows]
+            items = [it for it in items if self._search_exchange_tier(it["ticker"], it.get("exchange")) < 3]
+            items.sort(key=lambda it: (self._search_exchange_tier(it["ticker"], it.get("exchange")),))
+            return items[:limit]
 
         q_upper = q.upper()
+        q_lower = q.lower()
+        allow_secondary = "." in q
         pattern = f"%{q}%"
         prefix_pattern = f"{q_upper}%"
 
@@ -890,19 +919,19 @@ class MarketDataService:
             db.query(Asset)
             .filter(or_(Asset.ticker.ilike(pattern), Asset.name.ilike(pattern)))
             .order_by(rank_expr, Asset.market_cap.desc().nullslast(), Asset.ticker.asc())
-            .limit(limit)
+            .limit(max(limit * 2, 24))
             .all()
         )
         results = [self._asset_to_search_item(r) for r in local_rows]
         seen = {item["ticker"] for item in results}
 
         # Supplement from universe_seed.json if DB wasn't seeded yet
-        if len(results) < limit:
+        if len(results) < limit * 2:
             for item in load_universe_seed():
                 sym = normalize_ticker(item["ticker"])
                 if sym in seen:
                     continue
-                if q_upper in sym or q.lower() in (item.get("name") or "").lower():
+                if q_upper in sym or q_lower in (item.get("name") or "").lower():
                     results.append(
                         {
                             "ticker": sym,
@@ -919,11 +948,14 @@ class MarketDataService:
                         }
                     )
                     seen.add(sym)
-                if len(results) >= limit:
+                if len(results) >= limit * 2:
                     break
 
-        # Remote fallback if few local matches
-        if len(results) < limit and len(q) >= 2:
+        # Remote fallback if few primary local matches
+        primary_local_count = sum(
+            1 for it in results if self._search_exchange_tier(it["ticker"], it.get("exchange")) <= 1
+        )
+        if primary_local_count < limit and len(q) >= 2:
             remote_items: list[dict[str, Any]] = []
 
             fh_data = self._finnhub_get("/search", {"q": q})
@@ -954,9 +986,9 @@ class MarketDataService:
                         }
                     )
 
-            if len(results) + len(remote_items) < limit:
+            if primary_local_count + len(remote_items) < limit:
                 try:
-                    yf_search = yf.Search(q, max_results=limit)
+                    yf_search = yf.Search(q, max_results=max(limit * 2, 20))
                     quotes = getattr(yf_search, "quotes", None) or []
                     for entry in quotes:
                         sym = normalize_ticker(str(entry.get("symbol") or ""))
@@ -987,23 +1019,38 @@ class MarketDataService:
                 except Exception as exc:
                     logger.debug("yfinance Search fallback failed for %s: %s", q, exc)
 
-            if remote_items:
-                noisy_suffixes = (
-                    ".HA", ".SG", ".DU", ".MU", ".HM", ".BE", ".F",
-                    ".MX", ".RO", ".WA", ".BK", ".BO",
-                )
-                allow_secondary = "." in q
-                for item in remote_items:
-                    sym = item["ticker"]
-                    if sym in seen:
-                        continue
-                    if not allow_secondary and any(sym.endswith(suf) for suf in noisy_suffixes):
-                        continue
-                    seen.add(sym)
-                    results.append(item)
-                    if len(results) >= limit:
-                        break
+            for item in remote_items:
+                sym = item["ticker"]
+                if sym in seen:
+                    continue
+                seen.add(sym)
+                results.append(item)
 
+        if not allow_secondary:
+            primary_only = [
+                it for it in results if self._search_exchange_tier(it["ticker"], it.get("exchange")) < 3
+            ]
+            if primary_only:
+                results = primary_only
+
+        def _sort_key(it: dict[str, Any]) -> tuple[int, int, int, int, str]:
+            sym = it["ticker"].upper()
+            base_sym = sym.split(".", 1)[0]
+            name_low = (it.get("name") or "").lower()
+            tier = self._search_exchange_tier(sym, it.get("exchange"))
+            exact_full = 0 if sym == q_upper else 1
+            if sym == q_upper or base_sym == q_upper:
+                match_rank = 0
+            elif sym.startswith(q_upper):
+                match_rank = 1
+            elif name_low.startswith(q_lower):
+                match_rank = 2
+            else:
+                match_rank = 3
+            has_local_data = 0 if (it.get("score_global") is not None or it.get("price") is not None) else 1
+            return (exact_full, tier, match_rank, has_local_data, sym)
+
+        results.sort(key=_sort_key)
         return results[:limit]
 
     @staticmethod
@@ -1258,24 +1305,85 @@ class MarketDataService:
             ev_ebitda = round(ev / ebitda, 2)
         return ev, ev_ebitda
 
-    @staticmethod
+    @classmethod
     def _compute_dividend_yield_fallback(
+        cls,
         *,
         raw_yield: Optional[float],
         trailing_yield: Optional[float],
         dividend_rate: Optional[float],
         price: Optional[float],
+        currency: Optional[str] = None,
     ) -> Optional[float]:
-        """Return dividend yield (decimal when computed) using dividendYield -> trailingAnnualDividendYield -> dividendRate / price."""
-        if raw_yield is not None and raw_yield > 0:
-            return raw_yield
-        if trailing_yield is not None and trailing_yield > 0:
-            return trailing_yield
-        if dividend_rate is not None and dividend_rate > 0 and price is not None and price > 0:
-            ratio = dividend_rate / price
+        """Return dividend yield as a decimal (e.g. 0.0016 for 0.16%).
+
+        Prioritizes dividendRate / currentPrice (adjusted for GBp/GBX pence) to avoid
+        yfinance's inconsistent percentage-vs-decimal scaling on dividendYield.
+        """
+        _, subunit_scale = cls._normalize_fx_currency(currency or "USD")
+        price_major = (price * subunit_scale) if (price is not None and price > 0) else None
+
+        # 1. Priority: compute directly from dividendRate / price_major
+        computed_ratio: Optional[float] = None
+        if dividend_rate is not None and dividend_rate > 0 and price_major is not None and price_major > 0:
+            ratio = dividend_rate / price_major
             if 0.0 < ratio <= 0.30:
-                return round(ratio, 5)
+                computed_ratio = round(ratio, 5)
+                return computed_ratio
+
+        # 2. Fallback: trailingAnnualDividendYield (normally decimal in yfinance)
+        if trailing_yield is not None and trailing_yield > 0:
+            ty = trailing_yield / 100.0 if trailing_yield > 0.30 else trailing_yield
+            if 0.0 < ty <= 0.30:
+                return round(ty, 5)
+
+        # 3. Fallback: dividendYield (recent yfinance returns percentage points, e.g. 0.16 for 0.16%)
+        if raw_yield is not None and raw_yield > 0:
+            if computed_ratio is not None:
+                cand_dec = raw_yield
+                cand_pct = raw_yield / 100.0
+                chosen = cand_pct if abs(cand_pct - computed_ratio) < abs(cand_dec - computed_ratio) else cand_dec
+                if 0.0 < chosen <= 0.30:
+                    return round(chosen, 5)
+            # Without dividendRate, recent yfinance dividendYield is in percentage points
+            # (e.g. 0.16 -> 0.0016, 1.07 -> 0.0107, 3.10 -> 0.0310).
+            scaled = raw_yield / 100.0
+            if 0.0 < scaled <= 0.30:
+                return round(scaled, 5)
+            if 0.0 < raw_yield <= 0.30:
+                return round(raw_yield, 5)
+
         return None
+
+    def _get_financial_fx_rates(
+        self,
+        db: Session,
+        financial_currency: Optional[str],
+        trading_currency: Optional[str],
+        refresh: bool = False,
+    ) -> tuple[float, float, bool, float]:
+        """Return (fin_to_major_rate, fin_to_price_rate, currency_mismatch, trade_subunit_scale).
+
+        - fin_to_major_rate converts aggregate financial statement figures (Revenue, FCF, EBITDA, Debt, Cash)
+          from financialCurrency into the major trading currency (matching marketCap, e.g. TWD -> USD, EUR -> GBP).
+        - fin_to_price_rate converts per-share figures (EPS, FCF/share) into the exact quote price unit
+          (e.g. TWD -> USD, or EUR -> GBp pence for London stocks).
+        """
+        trade_raw = (trading_currency or "USD").strip() or "USD"
+        fin_raw = (financial_currency or trade_raw).strip() or trade_raw
+
+        trade_major, trade_subunit_scale = self._normalize_fx_currency(trade_raw)
+        fin_major, fin_subunit_scale = self._normalize_fx_currency(fin_raw)
+
+        mismatch = fin_major != trade_major or fin_subunit_scale != 1.0
+        if not mismatch:
+            fin_to_major = 1.0
+        else:
+            fx_res = self.get_fx_rate(db, fin_raw, trade_major, refresh=refresh)
+            fin_to_major = safe_float(fx_res.get("rate")) or 1.0
+
+        fin_to_price = fin_to_major / (trade_subunit_scale or 1.0)
+        return fin_to_major, fin_to_price, mismatch, trade_subunit_scale
 
     @staticmethod
     def _extract_finnhub_metric_fallbacks(metric: dict[str, Any]) -> dict[str, Optional[float]]:
@@ -1400,14 +1508,18 @@ class MarketDataService:
                     payload["ev_to_ebitda"] = ev_ebitda_val
                     repaired = True
 
-            if payload.get("dividend_yield") is None:
+            cur_dy = safe_float(payload.get("dividend_yield"))
+            cur_dr = safe_float(payload.get("dividend_rate"))
+            cur_px = safe_float(payload.get("price"))
+            if cur_dy is None or (cur_dr is not None and cur_dr > 0 and cur_px is not None and cur_px > 0):
                 dy_val = self._compute_dividend_yield_fallback(
-                    raw_yield=safe_float(payload.get("dividend_yield")),
+                    raw_yield=cur_dy,
                     trailing_yield=None,
-                    dividend_rate=safe_float(payload.get("dividend_rate")),
-                    price=safe_float(payload.get("price")),
+                    dividend_rate=cur_dr,
+                    price=cur_px,
+                    currency=payload.get("currency"),
                 )
-                if dy_val is not None:
+                if dy_val is not None and (cur_dy is None or abs(dy_val - cur_dy) > 1e-4):
                     payload["dividend_yield"] = dy_val
                     repaired = True
 
@@ -1528,7 +1640,8 @@ class MarketDataService:
                     cached_base = dict(prev_cached.payload)
                     cached_name = str(cached_base.get("name") or "").strip()
                     has_meta = bool(cached_name and cached_name.upper() != sym) and (
-                        cached_base.get("asset_type") == "ETF" or bool(cached_base.get("sector"))
+                        cached_base.get("asset_type") == "ETF"
+                        or (bool(cached_base.get("sector")) and bool(cached_base.get("financial_currency")))
                     )
                     if has_meta:
                         payload = self._repair_cached_quote_payload(db, sym, cached_base, persist=False)
@@ -1784,13 +1897,30 @@ class MarketDataService:
                     db, sym, price
                 ) or self._compute_forward_pe_from_fundamentals_cache(db, sym, price)
 
+            fin_currency = str(info.get("financialCurrency") or "").strip() or currency
+            fin_to_major_rate, _, fin_ccy_mismatch, _ = self._get_financial_fx_rates(
+                db,
+                fin_currency,
+                currency,
+                refresh=refresh,
+            )
+
             market_cap_val = safe_float(info.get("marketCap")) or fast_mcap
-            total_cash_val = safe_float(info.get("totalCash"))
-            total_debt_val = safe_float(info.get("totalDebt"))
-            ebitda_val = safe_float(info.get("ebitda"))
+            raw_cash = safe_float(info.get("totalCash"))
+            raw_debt = safe_float(info.get("totalDebt"))
+            raw_ebitda = safe_float(info.get("ebitda"))
+            raw_fcf = safe_float(info.get("freeCashflow"))
+
+            total_cash_val = (raw_cash * fin_to_major_rate) if raw_cash is not None else None
+            total_debt_val = (raw_debt * fin_to_major_rate) if raw_debt is not None else None
+            ebitda_val = (raw_ebitda * fin_to_major_rate) if raw_ebitda is not None else None
+            free_cashflow_val = (raw_fcf * fin_to_major_rate) if raw_fcf is not None else None
+
+            # When financialCurrency != trading currency (e.g. TSM: TWD vs USD), Yahoo's raw
+            # enterpriseValue and enterpriseToEbitda mix currencies; recompute cleanly in trading currency.
             ev_val, ev_to_ebitda_val = self._compute_ev_to_ebitda_fallback(
-                raw_ev_to_ebitda=safe_float(info.get("enterpriseToEbitda")),
-                enterprise_value=safe_float(info.get("enterpriseValue")),
+                raw_ev_to_ebitda=None if fin_ccy_mismatch else safe_float(info.get("enterpriseToEbitda")),
+                enterprise_value=None if fin_ccy_mismatch else safe_float(info.get("enterpriseValue")),
                 market_cap=market_cap_val,
                 total_debt=total_debt_val,
                 total_cash=total_cash_val,
@@ -1801,6 +1931,7 @@ class MarketDataService:
                 trailing_yield=safe_float(info.get("trailingAnnualDividendYield")),
                 dividend_rate=dividend_rate,
                 price=price,
+                currency=currency,
             )
 
             payload: dict[str, Any] = {
@@ -1809,6 +1940,7 @@ class MarketDataService:
                 "asset_type": asset_type,
                 "exchange": exchange,
                 "currency": currency,
+                "financial_currency": fin_currency,
                 "country": country,
                 "region": region,
                 "pea_eligible": pea_eligible,
@@ -1851,7 +1983,7 @@ class MarketDataService:
                 "debt_to_equity_info": safe_float(info.get("debtToEquity")),
                 "total_cash_info": total_cash_val,
                 "total_debt_info": total_debt_val,
-                "free_cashflow_info": safe_float(info.get("freeCashflow")),
+                "free_cashflow_info": free_cashflow_val,
                 "ebitda_info": ebitda_val,
                 # ETF-specific fields
                 "expense_ratio": expense_ratio,
@@ -2227,6 +2359,23 @@ class MarketDataService:
                 fallback_shares=quote.get("shares_outstanding"),
             )
 
+            # Convert Yahoo financial statements from financialCurrency into trading currency (e.g. TWD -> USD on TSM, EUR -> GBP/GBp on ULVR.L)
+            fin_currency = quote.get("financial_currency")
+            if not fin_currency:
+                try:
+                    fin_currency = str((tk.info or {}).get("financialCurrency") or "").strip() or quote.get("currency")
+                except Exception:
+                    fin_currency = quote.get("currency")
+            fin_to_major, fin_to_price, fin_mismatch, trade_subunit_scale = self._get_financial_fx_rates(
+                db,
+                fin_currency,
+                quote.get("currency"),
+                refresh=refresh,
+            )
+            if fin_mismatch or abs(fin_to_price - 1.0) > 1e-6:
+                yf_annual = self._convert_statement_records_currency(yf_annual, fin_to_major, fin_to_price)
+                yf_quarterly = self._convert_statement_records_currency(yf_quarterly, fin_to_major, fin_to_price)
+
             # Deep history via SEC EDGAR for US equities + FMP (limit=5) optional fill
             splits: list[dict[str, Any]] = []
             try:
@@ -2270,7 +2419,12 @@ class MarketDataService:
             ttm_record = self.compute_ttm_record(quarterly_records)
             dividends_annual = self._extract_dividends_annual(tk)
             estimates = self._extract_analyst_estimates(tk)
-            historical_multiples = self._compute_historical_multiples(db, sym, annual_records)
+            historical_multiples = self._compute_historical_multiples(
+                db,
+                sym,
+                annual_records,
+                price_subunit_scale=trade_subunit_scale,
+            )
 
             payload = {
                 "ticker": sym,
@@ -2745,11 +2899,57 @@ class MarketDataService:
 
         return estimates
 
+    @staticmethod
+    def _convert_statement_records_currency(
+        records: list[dict[str, Any]],
+        agg_rate: float,
+        per_share_rate: float,
+    ) -> list[dict[str, Any]]:
+        """Scale monetary fields in statement records from financialCurrency to trading currency."""
+        if not records or (abs(agg_rate - 1.0) <= 1e-6 and abs(per_share_rate - 1.0) <= 1e-6):
+            return records
+        agg_fields = (
+            "revenue",
+            "gross_profit",
+            "operating_income",
+            "net_income",
+            "ebitda",
+            "operating_cash_flow",
+            "capex",
+            "free_cash_flow",
+            "cash",
+            "total_debt",
+            "net_debt",
+            "total_equity",
+            "current_assets",
+            "current_liabilities",
+        )
+        per_share_fields = (
+            "eps",
+            "revenue_per_share",
+            "fcf_per_share",
+            "net_income_per_share",
+        )
+        out: list[dict[str, Any]] = []
+        for rec in records:
+            item = dict(rec)
+            for k in agg_fields:
+                v = safe_float(item.get(k))
+                if v is not None:
+                    item[k] = v * agg_rate
+            for k in per_share_fields:
+                v = safe_float(item.get(k))
+                if v is not None:
+                    item[k] = v * per_share_rate
+            out.append(item)
+        return out
+
     def _compute_historical_multiples(
         self,
         db: Session,
         ticker: str,
         annual_records: list[dict[str, Any]],
+        price_subunit_scale: float = 1.0,
     ) -> list[dict[str, Any]]:
         if not annual_records:
             return []
@@ -2793,7 +2993,7 @@ class MarketDataService:
             pe = round(px / eps, 2) if (eps is not None and eps > 0) else None
             p_fcf = round(px / fcf_ps, 2) if (fcf_ps is not None and fcf_ps > 0) else None
             ev_ebitda = (
-                round((px * shares + net_debt) / ebitda, 2)
+                round(((px * price_subunit_scale) * shares + net_debt) / ebitda, 2)
                 if (ebitda is not None and ebitda > 0 and shares is not None and shares > 0)
                 else None
             )
