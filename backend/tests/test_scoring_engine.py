@@ -213,4 +213,130 @@ def test_score_etf():
     assert res["valuation"]["label"] == "Frais (TER)"
     assert res["etf_metrics"]["ter_pct"] == 0.38
     assert res["etf_metrics"]["cagr_5y_pct"] is not None
+    assert res["cycle_peak_warning"] is False
     json.dumps(res, allow_nan=False)
+
+
+def test_sector_relative_scoring_industrial_vs_tech():
+    """An industrial company with 12% net margin (vs 8% sector median) must earn an excellent quality score."""
+    base_metrics = {
+        "gross_margin": 0.42,
+        "op_margin": 0.17,
+        "net_margin": 0.12,
+        "roe": 0.21,
+        "roic": 0.16,
+        "fcf_conversion": 0.95,
+        "net_debt_ebitda": 0.8,
+        "debt_to_equity": 0.4,
+        "current_ratio": 1.8,
+    }
+    funds = {
+        "available": True,
+        "annual": [
+            {"period_end": "2023-12-31", "fiscal_year": 2023, "revenue": 10.0e9, "eps": 4.0, "free_cash_flow": 1.0e9, "net_margin": 0.11},
+            {"period_end": "2024-12-31", "fiscal_year": 2024, "revenue": 11.0e9, "eps": 4.5, "free_cash_flow": 1.1e9, "net_margin": 0.115},
+            {"period_end": "2025-12-31", "fiscal_year": 2025, "revenue": 12.1e9, "eps": 5.0, "free_cash_flow": 1.2e9, **base_metrics},
+        ],
+    }
+
+    ind_quote = {"ticker": "INDX", "sector": "Industrials", "price": 100.0, "market_cap": 20e9, "pe": 20.0, "forward_pe": 17.0}
+    tech_quote = {"ticker": "TECHX", "sector": "Technology", "price": 100.0, "market_cap": 20e9, "pe": 20.0, "forward_pe": 17.0}
+
+    ind_res = score_equity(ind_quote, funds)
+    tech_res = score_equity(tech_quote, funds)
+
+    # Industrial 12% net margin vs 8% median -> excellent quality score (>= 80)
+    assert ind_res["quality"]["score"] >= 80.0
+    # Same absolute margins in Tech (where median net margin is 18%) must score much lower
+    assert ind_res["quality"]["score"] > tech_res["quality"]["score"] + 20.0
+    # Same 10% revenue growth in Industrials (vs 6% median) beats Tech (vs 12% median)
+    assert ind_res["growth"]["score"] > tech_res["growth"]["score"] + 10.0
+
+
+def test_forward_metrics_and_peg_priority():
+    """Forward P/E, Forward EPS Growth, and PEG <= 1.2 should drive Valuation and Growth over TTM P/E."""
+    common_annual = [
+        {"period_end": "2024-12-31", "fiscal_year": 2024, "revenue": 10e9, "eps": 3.0, "free_cash_flow": 1.5e9, "net_margin": 0.15},
+        {"period_end": "2025-12-31", "fiscal_year": 2025, "revenue": 11e9, "eps": 3.3, "free_cash_flow": 1.65e9, "net_margin": 0.15, "gross_margin": 0.55, "op_margin": 0.20, "roe": 0.20},
+    ]
+
+    # Same TTM P/E (30x), but strong forward growth & attractive PEG <= 1.2
+    garp_quote = {"ticker": "GARP", "sector": "Technology", "price": 99.0, "pe": 30.0, "forward_pe": 18.0}
+    garp_funds = {
+        "available": True,
+        "annual": common_annual,
+        "estimates": {"eps": {"0y": {"growth": 0.22}, "+1y": {"growth": 0.26}}},
+    }
+
+    # Same TTM P/E (30x), but weak forward growth & high PEG
+    slow_quote = {"ticker": "SLOW", "sector": "Technology", "price": 99.0, "pe": 30.0, "forward_pe": 32.0}
+    slow_funds = {
+        "available": True,
+        "annual": common_annual,
+        "estimates": {"eps": {"0y": {"growth": 0.03}, "+1y": {"growth": 0.04}}},
+    }
+
+    garp_res = score_equity(garp_quote, garp_funds)
+    slow_res = score_equity(slow_quote, slow_funds)
+
+    assert garp_res["metrics"]["forward_eps_growth"] == 0.24
+    assert garp_res["metrics"]["peg"] <= 1.2
+    assert garp_res["valuation"]["score"] >= 75.0
+    assert garp_res["valuation"]["score"] > slow_res["valuation"]["score"] + 35.0
+    assert garp_res["growth"]["score"] > slow_res["growth"]["score"] + 15.0
+
+
+def test_cycle_peak_warning_badge_non_destructive():
+    """Detect >1.5x 5Y average net margin OR a loss year in last 5Y without overwriting the /100 score."""
+    # Case 1: Margin spike (> 1.5x 5Y average)
+    spike_quote = {"ticker": "CYC1", "sector": "Technology", "price": 100.0, "pe": 12.0, "forward_pe": 11.0, "net_margin": 0.24}
+    spike_funds = {
+        "available": True,
+        "ttm": {"net_margin": 0.24},
+        "annual": [
+            {"period_end": "2021-12-31", "fiscal_year": 2021, "net_margin": 0.09, "net_income": 0.9e9, "revenue": 10e9},
+            {"period_end": "2022-12-31", "fiscal_year": 2022, "net_margin": 0.10, "net_income": 1.0e9, "revenue": 10e9},
+            {"period_end": "2023-12-31", "fiscal_year": 2023, "net_margin": 0.08, "net_income": 0.8e9, "revenue": 10e9},
+            {"period_end": "2024-12-31", "fiscal_year": 2024, "net_margin": 0.11, "net_income": 1.1e9, "revenue": 10e9},
+            {"period_end": "2025-12-31", "fiscal_year": 2025, "net_margin": 0.12, "net_income": 1.2e9, "revenue": 10e9, "roe": 0.22},
+        ],
+    }
+    spike_res = score_equity(spike_quote, spike_funds)
+    assert spike_res["cycle_peak_warning"] is True
+    assert spike_res["cycle_peak_reason"] is not None
+    assert "1,5x" in spike_res["cycle_peak_reason"]
+    assert spike_res["global"]["score"] is not None
+
+    # Case 2: Loss year in last 5 years (e.g. Micron-like memory cycle)
+    loss_quote = {"ticker": "MU", "sector": "Technology", "price": 100.0, "pe": 14.0, "forward_pe": 11.0, "net_margin": 0.18}
+    loss_funds = {
+        "available": True,
+        "ttm": {"net_margin": 0.18},
+        "annual": [
+            {"period_end": "2021-12-31", "fiscal_year": 2021, "net_margin": 0.21, "net_income": 5.8e9, "revenue": 27.7e9},
+            {"period_end": "2022-12-31", "fiscal_year": 2022, "net_margin": 0.28, "net_income": 8.6e9, "revenue": 30.7e9},
+            {"period_end": "2023-12-31", "fiscal_year": 2023, "net_margin": -0.37, "net_income": -5.8e9, "revenue": 15.5e9},
+            {"period_end": "2024-12-31", "fiscal_year": 2024, "net_margin": 0.03, "net_income": 0.8e9, "revenue": 25.1e9},
+            {"period_end": "2025-12-31", "fiscal_year": 2025, "net_margin": 0.18, "net_income": 6.0e9, "revenue": 33.0e9, "roe": 0.18},
+        ],
+    }
+    loss_res = score_equity(loss_quote, loss_funds)
+    assert loss_res["cycle_peak_warning"] is True
+    assert "perte" in (loss_res["cycle_peak_reason"] or "")
+
+    # Case 3: Steady compounder -> no cycle peak warning
+    steady_quote = {"ticker": "STABLE", "sector": "Industrials", "price": 100.0, "pe": 18.0, "forward_pe": 16.0, "net_margin": 0.12}
+    steady_funds = {
+        "available": True,
+        "ttm": {"net_margin": 0.12},
+        "annual": [
+            {"period_end": "2021-12-31", "fiscal_year": 2021, "net_margin": 0.10, "net_income": 1.0e9, "revenue": 10e9},
+            {"period_end": "2022-12-31", "fiscal_year": 2022, "net_margin": 0.11, "net_income": 1.1e9, "revenue": 10e9},
+            {"period_end": "2023-12-31", "fiscal_year": 2023, "net_margin": 0.11, "net_income": 1.1e9, "revenue": 10e9},
+            {"period_end": "2024-12-31", "fiscal_year": 2024, "net_margin": 0.12, "net_income": 1.2e9, "revenue": 10e9},
+            {"period_end": "2025-12-31", "fiscal_year": 2025, "net_margin": 0.12, "net_income": 1.2e9, "revenue": 10e9},
+        ],
+    }
+    steady_res = score_equity(steady_quote, steady_funds)
+    assert steady_res["cycle_peak_warning"] is False
+    assert steady_res["cycle_peak_reason"] is None

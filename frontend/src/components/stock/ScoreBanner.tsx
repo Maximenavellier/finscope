@@ -97,6 +97,18 @@ export function ScoreBanner({ scores, currency }: { scores: ScoresBundle; curren
             <Badge variant={badgeVariant} className="font-semibold">
               {scores.summary_badge}
             </Badge>
+            {scores.mode === "EQUITY" && scores.cycle_peak_warning && (
+              <Badge
+                variant="amber"
+                className="border-amber-300 bg-amber-100/90 font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/80 dark:text-amber-200"
+                title={
+                  scores.cycle_peak_reason ||
+                  "Marge nette actuelle nettement supérieure à sa moyenne 5 ans ou exercice en perte récent."
+                }
+              >
+                ⚠️ Haut de cycle / Marges atypiques
+              </Badge>
+            )}
             {scores.mode === "EQUITY" && scores.growth_trend && (
               <Badge variant="outline">Croissance : {scores.growth_trend}</Badge>
             )}

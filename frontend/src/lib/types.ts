@@ -275,6 +275,8 @@ export interface ScoresBundle {
   summary_tone: SemanticTone | string;
   valuation_verdict: string;
   growth_trend: string;
+  cycle_peak_warning?: boolean;
+  cycle_peak_reason?: string | null;
   historical_averages?: {
     years_count: number;
     pe?: number | null;
@@ -679,6 +681,8 @@ export interface ScreenerItem {
   score_growth?: number | null;
   score_quality?: number | null;
   score_health?: number | null;
+  cycle_peak_warning?: boolean;
+  cycle_peak_reason?: string | null;
   updated_at?: string | null;
 }
 

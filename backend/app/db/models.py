@@ -42,6 +42,8 @@ class Asset(Base):
     score_growth: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     score_quality: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     score_health: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    cycle_peak_warning: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    cycle_peak_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 

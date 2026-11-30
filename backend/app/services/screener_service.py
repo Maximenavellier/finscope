@@ -213,6 +213,8 @@ def query_screener(
             "score_growth": r.score_growth,
             "score_quality": r.score_quality,
             "score_health": r.score_health,
+            "cycle_peak_warning": bool(getattr(r, "cycle_peak_warning", False)),
+            "cycle_peak_reason": getattr(r, "cycle_peak_reason", None),
             "updated_at": r.updated_at.isoformat() if r.updated_at else None,
         }
         for r in rows

@@ -70,6 +70,13 @@ def init_db() -> None:
     # Safe additive migrations for existing SQLite / PostgreSQL deployments
     inspector = inspect(engine)
     table_names = set(inspector.get_table_names())
+    if "assets" in table_names:
+        asset_cols = {col["name"] for col in inspector.get_columns("assets")}
+        with engine.begin() as conn:
+            if "cycle_peak_warning" not in asset_cols:
+                conn.execute(text("ALTER TABLE assets ADD COLUMN cycle_peak_warning BOOLEAN NOT NULL DEFAULT FALSE"))
+            if "cycle_peak_reason" not in asset_cols:
+                conn.execute(text("ALTER TABLE assets ADD COLUMN cycle_peak_reason VARCHAR(255)"))
     if "portfolio_positions" in table_names:
         existing_cols = {col["name"] for col in inspector.get_columns("portfolio_positions")}
         with engine.begin() as conn:

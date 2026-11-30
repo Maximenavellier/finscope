@@ -31,6 +31,8 @@ class ScreenerItem(BaseModel):
     score_growth: Optional[float] = None
     score_quality: Optional[float] = None
     score_health: Optional[float] = None
+    cycle_peak_warning: bool = False
+    cycle_peak_reason: Optional[str] = None
     updated_at: Optional[str] = None
 
 

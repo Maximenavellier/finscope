@@ -96,6 +96,11 @@ export function OverviewTab({
           value: formatPercent(m.eps_growth_1y, { isDecimal: true, signed: true }),
           tooltip: "Progression du bénéfice par action sur le dernier exercice.",
         },
+        {
+          label: "Croissance BPA prév. (Forward)",
+          value: formatPercent(m.forward_eps_growth, { isDecimal: true, signed: true }),
+          tooltip: "Croissance annuelle estimée des bénéfices par action (consensus analystes ou implicite via PER prévisionnel).",
+        },
       ],
     },
     {

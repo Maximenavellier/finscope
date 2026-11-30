@@ -44,6 +44,8 @@ class ScoresBundle(BaseModel):
     summary_tone: str
     valuation_verdict: str
     growth_trend: str
+    cycle_peak_warning: bool = False
+    cycle_peak_reason: Optional[str] = None
     historical_averages: Optional[HistoricalAveragesSummary] = None
     metrics: Optional[dict[str, Any]] = None
     etf_metrics: Optional[EtfMetricsSummary] = None

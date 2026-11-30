@@ -72,6 +72,257 @@ def is_financial_sector(sector: Optional[str], industry: Optional[str]) -> bool:
     return False
 
 
+# Sector median benchmarks (fallback when DB/API does not have enough peers for a sector)
+SECTOR_BENCHMARKS: dict[str, dict[str, float]] = {
+    "Technology": {
+        "gross_margin": 0.62,
+        "op_margin": 0.22,
+        "net_margin": 0.18,
+        "roe": 0.22,
+        "roic": 0.16,
+        "fcf_conversion": 0.90,
+        "rev_growth": 0.12,
+        "eps_growth": 0.14,
+        "fcf_growth": 0.13,
+        "pe": 28.0,
+        "forward_pe": 24.0,
+        "p_fcf": 28.0,
+        "ev_ebitda": 20.0,
+    },
+    "Industrials": {
+        "gross_margin": 0.32,
+        "op_margin": 0.12,
+        "net_margin": 0.08,
+        "roe": 0.15,
+        "roic": 0.11,
+        "fcf_conversion": 0.80,
+        "rev_growth": 0.06,
+        "eps_growth": 0.08,
+        "fcf_growth": 0.07,
+        "pe": 20.0,
+        "forward_pe": 18.0,
+        "p_fcf": 22.0,
+        "ev_ebitda": 13.0,
+    },
+    "Healthcare": {
+        "gross_margin": 0.58,
+        "op_margin": 0.15,
+        "net_margin": 0.11,
+        "roe": 0.15,
+        "roic": 0.11,
+        "fcf_conversion": 0.85,
+        "rev_growth": 0.08,
+        "eps_growth": 0.09,
+        "fcf_growth": 0.08,
+        "pe": 22.0,
+        "forward_pe": 18.0,
+        "p_fcf": 22.0,
+        "ev_ebitda": 14.0,
+    },
+    "Financial Services": {
+        "gross_margin": 0.55,
+        "op_margin": 0.25,
+        "net_margin": 0.20,
+        "roe": 0.12,
+        "roic": 0.10,
+        "fcf_conversion": 0.80,
+        "rev_growth": 0.06,
+        "eps_growth": 0.08,
+        "fcf_growth": 0.07,
+        "pe": 12.0,
+        "forward_pe": 11.0,
+        "p_fcf": 13.0,
+        "ev_ebitda": 10.0,
+    },
+    "Energy": {
+        "gross_margin": 0.35,
+        "op_margin": 0.14,
+        "net_margin": 0.09,
+        "roe": 0.14,
+        "roic": 0.10,
+        "fcf_conversion": 0.75,
+        "rev_growth": 0.04,
+        "eps_growth": 0.06,
+        "fcf_growth": 0.05,
+        "pe": 12.0,
+        "forward_pe": 11.0,
+        "p_fcf": 11.0,
+        "ev_ebitda": 6.5,
+    },
+    "Consumer Defensive": {
+        "gross_margin": 0.38,
+        "op_margin": 0.12,
+        "net_margin": 0.08,
+        "roe": 0.18,
+        "roic": 0.12,
+        "fcf_conversion": 0.85,
+        "rev_growth": 0.04,
+        "eps_growth": 0.06,
+        "fcf_growth": 0.05,
+        "pe": 21.0,
+        "forward_pe": 19.0,
+        "p_fcf": 22.0,
+        "ev_ebitda": 14.0,
+    },
+    "Consumer Cyclical": {
+        "gross_margin": 0.38,
+        "op_margin": 0.11,
+        "net_margin": 0.07,
+        "roe": 0.16,
+        "roic": 0.12,
+        "fcf_conversion": 0.80,
+        "rev_growth": 0.07,
+        "eps_growth": 0.09,
+        "fcf_growth": 0.08,
+        "pe": 20.0,
+        "forward_pe": 17.0,
+        "p_fcf": 20.0,
+        "ev_ebitda": 12.0,
+    },
+    "Communication Services": {
+        "gross_margin": 0.52,
+        "op_margin": 0.18,
+        "net_margin": 0.13,
+        "roe": 0.15,
+        "roic": 0.11,
+        "fcf_conversion": 0.85,
+        "rev_growth": 0.07,
+        "eps_growth": 0.10,
+        "fcf_growth": 0.09,
+        "pe": 19.0,
+        "forward_pe": 17.0,
+        "p_fcf": 20.0,
+        "ev_ebitda": 11.0,
+    },
+    "Basic Materials": {
+        "gross_margin": 0.28,
+        "op_margin": 0.12,
+        "net_margin": 0.08,
+        "roe": 0.12,
+        "roic": 0.09,
+        "fcf_conversion": 0.75,
+        "rev_growth": 0.05,
+        "eps_growth": 0.07,
+        "fcf_growth": 0.06,
+        "pe": 16.0,
+        "forward_pe": 14.0,
+        "p_fcf": 17.0,
+        "ev_ebitda": 9.5,
+    },
+    "Utilities": {
+        "gross_margin": 0.40,
+        "op_margin": 0.18,
+        "net_margin": 0.11,
+        "roe": 0.10,
+        "roic": 0.06,
+        "fcf_conversion": 0.60,
+        "rev_growth": 0.04,
+        "eps_growth": 0.05,
+        "fcf_growth": 0.04,
+        "pe": 17.0,
+        "forward_pe": 16.0,
+        "p_fcf": 20.0,
+        "ev_ebitda": 11.0,
+    },
+    "Real Estate": {
+        "gross_margin": 0.55,
+        "op_margin": 0.28,
+        "net_margin": 0.18,
+        "roe": 0.08,
+        "roic": 0.05,
+        "fcf_conversion": 0.75,
+        "rev_growth": 0.05,
+        "eps_growth": 0.05,
+        "fcf_growth": 0.05,
+        "pe": 24.0,
+        "forward_pe": 22.0,
+        "p_fcf": 18.0,
+        "ev_ebitda": 16.0,
+    },
+    "Default": {
+        "gross_margin": 0.42,
+        "op_margin": 0.15,
+        "net_margin": 0.10,
+        "roe": 0.15,
+        "roic": 0.11,
+        "fcf_conversion": 0.80,
+        "rev_growth": 0.07,
+        "eps_growth": 0.09,
+        "fcf_growth": 0.08,
+        "pe": 20.0,
+        "forward_pe": 18.0,
+        "p_fcf": 21.0,
+        "ev_ebitda": 13.0,
+    },
+}
+
+_SECTOR_ALIASES: dict[str, str] = {
+    "technology": "Technology",
+    "information technology": "Technology",
+    "tech": "Technology",
+    "industrials": "Industrials",
+    "industrial": "Industrials",
+    "healthcare": "Healthcare",
+    "health care": "Healthcare",
+    "financials": "Financial Services",
+    "financial services": "Financial Services",
+    "energy": "Energy",
+    "consumer defensive": "Consumer Defensive",
+    "consumer staples": "Consumer Defensive",
+    "consumer cyclical": "Consumer Cyclical",
+    "consumer discretionary": "Consumer Cyclical",
+    "communication services": "Communication Services",
+    "telecommunication services": "Communication Services",
+    "basic materials": "Basic Materials",
+    "materials": "Basic Materials",
+    "utilities": "Utilities",
+    "real estate": "Real Estate",
+}
+
+
+def canonical_sector_name(sector: Optional[str]) -> str:
+    raw = (sector or "").strip()
+    if not raw:
+        return "Default"
+    if raw in SECTOR_BENCHMARKS:
+        return raw
+    return _SECTOR_ALIASES.get(raw.lower(), "Default")
+
+
+def get_sector_benchmarks(sector: Optional[str]) -> dict[str, float]:
+    """Return a copy of the fallback median benchmarks for a given sector."""
+    return dict(SECTOR_BENCHMARKS[canonical_sector_name(sector)])
+
+
+def resolve_sector_benchmarks(
+    sector: Optional[str],
+    sector_averages: Optional[dict[str, Optional[float]]] = None,
+) -> dict[str, float]:
+    """Merge live/cached sector medians over the static sector fallback benchmarks."""
+    bench = get_sector_benchmarks(sector)
+    if not sector_averages:
+        return bench
+
+    # Support both canonical keys and Asset column aliases (rev_growth_1y -> rev_growth, eps_growth_1y -> eps_growth)
+    key_map = {
+        "rev_growth_1y": "rev_growth",
+        "eps_growth_1y": "eps_growth",
+    }
+    for k, raw_val in sector_averages.items():
+        val = safe_float(raw_val)
+        if val is None:
+            continue
+        target_k = key_map.get(k, k)
+        if target_k in bench:
+            # Valuation & profitability benchmarks must be positive; growth benchmarks can be any reasonable number
+            if target_k in {"rev_growth", "eps_growth", "fcf_growth"}:
+                if -0.25 <= val <= 0.60:
+                    bench[target_k] = val
+            elif val > 0:
+                bench[target_k] = val
+    return bench
+
+
 def _extract_growth_horizons(
     annual: list[dict[str, Any]],
     field: str,
@@ -119,10 +370,108 @@ def _extract_growth_horizons(
     return g_1y, g_3y, g_5y
 
 
+def _extract_forward_growth(
+    estimates: dict[str, Any],
+    metric_key: str,
+    latest_actual: Optional[float] = None,
+) -> Optional[float]:
+    """Extract consensus forward growth (decimal) from fundamentals['estimates'][metric_key]."""
+    bucket = estimates.get(metric_key) if isinstance(estimates, dict) else None
+    if not isinstance(bucket, dict) or not bucket:
+        return None
+
+    candidates: list[float] = []
+    for period_key in ("+1y", "0y"):
+        row = bucket.get(period_key)
+        if not isinstance(row, dict):
+            continue
+        g = safe_float(row.get("growth"))
+        if g is not None and -0.90 <= g <= 3.0:
+            candidates.append(g)
+
+    if candidates:
+        return round(sum(candidates) / len(candidates), 4)
+
+    # Fallback: derive YoY growth from avg estimates (+1y vs 0y, or 0y vs latest actual)
+    avg_0y = safe_float((bucket.get("0y") or {}).get("avg"))
+    avg_1y = safe_float((bucket.get("+1y") or {}).get("avg"))
+    if avg_0y is not None and avg_0y > 0 and avg_1y is not None:
+        g = compute_percent_change(avg_0y, avg_1y)
+        if g is not None and -0.90 <= g <= 3.0:
+            return round(g, 4)
+    if latest_actual is not None and latest_actual > 0 and avg_0y is not None:
+        g = compute_percent_change(latest_actual, avg_0y)
+        if g is not None and -0.90 <= g <= 3.0:
+            return round(g, 4)
+    return None
+
+
+def detect_cycle_peak(
+    quote: dict[str, Any],
+    fundamentals: dict[str, Any],
+    current_net_margin: Optional[float] = None,
+) -> tuple[bool, Optional[str], Optional[float]]:
+    """Detect atypical peak-of-cycle margins vs 5Y average or a loss year within the last 5 years.
+
+    Returns (is_cycle_peak, reason_fr, net_margin_5y_avg). Never alters the numerical score.
+    """
+    annual = fundamentals.get("annual") or []
+    recent_5y = annual[-5:]
+    ttm = fundamentals.get("ttm") if isinstance(fundamentals.get("ttm"), dict) else {}
+
+    nm_history: list[float] = []
+    has_loss_year = False
+    for rec in recent_5y:
+        if not isinstance(rec, dict):
+            continue
+        nm = safe_float(rec.get("net_margin"))
+        ni = safe_float(rec.get("net_income"))
+        rev = safe_float(rec.get("revenue"))
+        if nm is None and ni is not None and rev is not None and rev > 0:
+            nm = ni / rev
+        if nm is not None:
+            nm_history.append(nm)
+            if nm < 0:
+                has_loss_year = True
+        elif ni is not None and ni < 0:
+            has_loss_year = True
+
+    net_margin_5y_avg: Optional[float] = (
+        round(sum(nm_history) / len(nm_history), 4) if len(nm_history) >= 2 else None
+    )
+
+    cur_nm = _first_not_none(
+        ttm.get("net_margin"),
+        quote.get("net_margin"),
+        current_net_margin,
+    )
+
+    is_margin_spike = (
+        cur_nm is not None
+        and cur_nm > 0
+        and net_margin_5y_avg is not None
+        and net_margin_5y_avg > 0
+        and cur_nm > 1.5 * net_margin_5y_avg
+    )
+
+    if not is_margin_spike and not has_loss_year:
+        return False, None, net_margin_5y_avg
+
+    reasons: list[str] = []
+    if is_margin_spike and cur_nm is not None and net_margin_5y_avg is not None:
+        reasons.append(
+            f"Marge nette actuelle ({cur_nm * 100:.1f} %) > 1,5x sa moyenne 5 ans ({net_margin_5y_avg * 100:.1f} %)"
+        )
+    if has_loss_year:
+        reasons.append("Au moins un exercice en perte nette sur les 5 dernières années")
+    return True, " · ".join(reasons), net_margin_5y_avg
+
+
 def extract_equity_metrics(quote: dict[str, Any], fundamentals: dict[str, Any]) -> dict[str, Any]:
-    """Extract unified current multiples, historical averages, growth, margins, and balance sheet health."""
+    """Extract unified current multiples, forward estimates, historical averages, growth, margins, and health."""
     annual = fundamentals.get("annual") or []
     latest = annual[-1] if annual else {}
+    estimates = fundamentals.get("estimates") or {}
 
     price = safe_float(quote.get("price"))
     market_cap = safe_float(quote.get("market_cap"))
@@ -153,7 +502,25 @@ def extract_equity_metrics(quote: dict[str, Any], fundamentals: dict[str, Any]) 
         if latest_ebitda is not None and latest_ebitda > 0:
             ev_ebitda = round(ev / latest_ebitda, 2)
 
+    # Forward growth estimates (analyst consensus, or implied from PE / Forward PE)
+    forward_eps_growth = _first_not_none(
+        quote.get("forward_eps_growth"),
+        _extract_forward_growth(estimates, "eps", safe_float(latest.get("eps"))),
+    )
+    if forward_eps_growth is None and pe is not None and pe > 0 and forward_pe is not None and forward_pe > 0:
+        implied_g = (pe / forward_pe) - 1.0
+        if -0.80 <= implied_g <= 2.0:
+            forward_eps_growth = round(implied_g, 4)
+
+    forward_rev_growth = _first_not_none(
+        quote.get("forward_rev_growth"),
+        _extract_forward_growth(estimates, "revenue", safe_float(latest.get("revenue"))),
+    )
+
     peg = safe_float(quote.get("peg"))
+    if (peg is None or peg <= 0) and forward_pe is not None and forward_pe > 0:
+        if forward_eps_growth is not None and forward_eps_growth > 0.01:
+            peg = round(forward_pe / (forward_eps_growth * 100.0), 2)
 
     # Historical averages over 3-5 recent available years
     hist_mults = (fundamentals.get("historical_multiples") or [])[-5:]
@@ -200,6 +567,8 @@ def extract_equity_metrics(quote: dict[str, Any], fundamentals: dict[str, Any]) 
 
     current_ratio = _first_not_none(latest.get("current_ratio"), quote.get("current_ratio_info"))
 
+    _, _, net_margin_5y_avg = detect_cycle_peak(quote, fundamentals, current_net_margin=net_margin)
+
     return sanitize_for_json(
         {
             "pe": pe,
@@ -207,6 +576,8 @@ def extract_equity_metrics(quote: dict[str, Any], fundamentals: dict[str, Any]) 
             "p_fcf": p_fcf,
             "ev_ebitda": ev_ebitda,
             "peg": peg,
+            "forward_eps_growth": forward_eps_growth,
+            "forward_rev_growth": forward_rev_growth,
             "hist_avg_pe": hist_avg_pe,
             "hist_avg_p_fcf": hist_avg_p_fcf,
             "hist_avg_ev_ebitda": hist_avg_ev_ebitda,
@@ -223,6 +594,7 @@ def extract_equity_metrics(quote: dict[str, Any], fundamentals: dict[str, Any]) 
             "gross_margin": gross_margin,
             "op_margin": op_margin,
             "net_margin": net_margin,
+            "net_margin_5y_avg": net_margin_5y_avg,
             "roe": roe,
             "roic": roic,
             "fcf_conversion": fcf_conversion,
@@ -239,7 +611,7 @@ def get_cached_sector_averages(
     industry: Optional[str],
     exclude_ticker: str,
 ) -> dict[str, Optional[float]]:
-    """Compute baseline sector valuation averages from cached Asset rows (zero network calls)."""
+    """Compute sector median benchmarks from cached Asset rows (zero network calls), with static fallbacks."""
     rows: list[Asset] = []
     if industry:
         rows = (
@@ -263,21 +635,31 @@ def get_cached_sector_averages(
             .all()
         )
 
-    def _avg_clipped(attr: str, max_val: float) -> Optional[float]:
+    def _median_clipped(attr: str, min_val: float, max_val: float, min_count: int = 3) -> Optional[float]:
         vals = [
             v
             for r in rows
-            if (v := safe_float(getattr(r, attr, None))) is not None and 0 < v <= max_val
+            if (v := safe_float(getattr(r, attr, None))) is not None and min_val < v <= max_val
         ]
-        if len(vals) < 2:
+        if len(vals) < min_count:
             return None
-        return round(sum(vals) / len(vals), 2)
+        return round(float(median(vals)), 4)
 
+    fallback = get_sector_benchmarks(sector)
     return {
-        "pe": _avg_clipped("pe", 150.0),
-        "forward_pe": _avg_clipped("forward_pe", 150.0),
-        "p_fcf": _avg_clipped("p_fcf", 150.0),
-        "ev_ebitda": None,
+        "pe": _median_clipped("pe", 0.0, 150.0, min_count=2) or fallback["pe"],
+        "forward_pe": _median_clipped("forward_pe", 0.0, 150.0, min_count=2) or fallback["forward_pe"],
+        "p_fcf": _median_clipped("p_fcf", 0.0, 150.0, min_count=2) or fallback["p_fcf"],
+        "ev_ebitda": fallback["ev_ebitda"],
+        "gross_margin": _median_clipped("gross_margin", 0.0, 1.0) or fallback["gross_margin"],
+        "op_margin": _median_clipped("op_margin", 0.0, 0.90) or fallback["op_margin"],
+        "net_margin": _median_clipped("net_margin", 0.0, 0.85) or fallback["net_margin"],
+        "roe": _median_clipped("roe", 0.0, 1.50) or fallback["roe"],
+        "roic": fallback["roic"],
+        "fcf_conversion": fallback["fcf_conversion"],
+        "rev_growth": _median_clipped("rev_growth_1y", -0.30, 0.80) or fallback["rev_growth"],
+        "eps_growth": _median_clipped("eps_growth_1y", -0.40, 1.00) or fallback["eps_growth"],
+        "fcf_growth": fallback["fcf_growth"],
     }
 
 
@@ -292,53 +674,111 @@ def _relative_multiple_score(current: Optional[float], reference: Optional[float
     return score, diff_pct
 
 
+def _relative_profitability_score(value: Optional[float], benchmark: Optional[float]) -> Optional[float]:
+    """Score a profitability metric (margin, ROE, ROIC, FCF conversion) relative to its sector median."""
+    v = safe_float(value)
+    b = safe_float(benchmark)
+    if v is None or b is None or b <= 0:
+        return None
+    if v <= 0:
+        return piecewise_score(v, [(-0.15, 5.0), (-0.05, 8.0), (0.0, 15.0)])
+    ratio = v / b
+    return piecewise_score(
+        ratio,
+        [(0.0, 15.0), (0.50, 32.0), (0.75, 48.0), (1.00, 65.0), (1.25, 80.0), (1.50, 92.0), (2.00, 100.0)],
+    )
+
+
+def _relative_growth_score(value: Optional[float], benchmark: Optional[float]) -> Optional[float]:
+    """Score a growth rate (decimal) relative to its sector median using excess spread."""
+    v = safe_float(value)
+    b = safe_float(benchmark)
+    if v is None or b is None:
+        return None
+    diff = v - b
+    score = piecewise_score(
+        diff,
+        [(-0.20, 5.0), (-0.10, 22.0), (-0.05, 40.0), (0.0, 60.0), (0.05, 76.0), (0.10, 88.0), (0.20, 100.0)],
+    )
+    if score is not None and v < 0:
+        # Cap shrinking companies so negative growth cannot earn a high growth score even in slow sectors
+        score = min(score, 35.0)
+    return score
+
+
 def score_equity(
     quote: dict[str, Any],
     fundamentals: dict[str, Any],
     sector_averages: Optional[dict[str, Optional[float]]] = None,
 ) -> dict[str, Any]:
-    """Compute the 5 /100 scores, badges, verdicts, and metrics snapshot for an equity."""
+    """Compute the 5 /100 scores (sector-relative & forward-looking), cycle-peak alert, badges, and metrics."""
     m = extract_equity_metrics(quote, fundamentals)
-    sec_avg = sector_averages or {}
-    financial_mode = is_financial_sector(quote.get("sector"), quote.get("industry"))
+    sector_name = quote.get("sector")
+    bench = resolve_sector_benchmarks(sector_name, sector_averages)
+    financial_mode = is_financial_sector(sector_name, quote.get("industry"))
 
-    # 1. Valorisation /100
-    hist_pairs = (("pe", "hist_avg_pe"),) if financial_mode else (("pe", "hist_avg_pe"), ("p_fcf", "hist_avg_p_fcf"), ("ev_ebitda", "hist_avg_ev_ebitda"))
-    hist_scores: list[float] = []
-    hist_diffs: list[float] = []
-    for cur_k, hist_k in hist_pairs:
-        s, diff = _relative_multiple_score(m.get(cur_k), m.get(hist_k))
-        if s is not None and diff is not None:
-            hist_scores.append(s)
-            hist_diffs.append(diff)
-    hist_comp = sum(hist_scores) / len(hist_scores) if hist_scores else None
-    hist_diff_pct = round(float(median(hist_diffs)), 1) if hist_diffs else None
+    # 1. Valorisation /100 (Forward-looking: Forward P/E 35%, PEG 30%, Own History 20%, Sector TTM Multiples 15%)
+    fwd_pe_comp, _ = _relative_multiple_score(m.get("forward_pe"), bench.get("forward_pe"))
 
-    sec_keys = ("pe", "forward_pe") if financial_mode else ("pe", "forward_pe", "p_fcf", "ev_ebitda")
-    sec_scores: list[float] = []
-    for k in sec_keys:
-        s, _ = _relative_multiple_score(m.get(k), safe_float(sec_avg.get(k)))
-        if s is not None:
-            sec_scores.append(s)
-    sec_comp = sum(sec_scores) / len(sec_scores) if sec_scores else None
-
-    peg_comp = None
+    peg_comp: Optional[float] = None
     if m.get("peg") is not None and m["peg"] > 0:
+        # Strongly favor GARP profiles (PEG <= 1.2)
         peg_comp = piecewise_score(
             m["peg"],
-            [(0.5, 100.0), (1.0, 95.0), (1.5, 70.0), (2.0, 50.0), (3.0, 25.0), (3.5, 15.0), (5.0, 5.0)],
+            [
+                (0.5, 100.0),
+                (0.8, 96.0),
+                (1.0, 92.0),
+                (1.2, 85.0),
+                (1.5, 68.0),
+                (2.0, 48.0),
+                (2.5, 30.0),
+                (3.5, 12.0),
+                (5.0, 5.0),
+            ],
         )
 
-    if hist_comp is not None or sec_comp is not None:
-        val_score = weighted_average([(hist_comp, 0.50), (sec_comp, 0.35), (peg_comp, 0.15)])
-    else:
-        abs_mult = _first_not_none(m.get("forward_pe"), m.get("pe"))
-        abs_comp = (
-            piecewise_score(abs_mult, [(10.0, 90.0), (18.0, 70.0), (25.0, 55.0), (40.0, 30.0), (60.0, 10.0)])
-            if abs_mult and abs_mult > 0
-            else None
+    # Historical comparison vs own 3-5Y average (reduced weight on TTM P/E)
+    hist_weighted_pairs = (
+        (("pe", "hist_avg_pe", 1.0),)
+        if financial_mode
+        else (
+            ("p_fcf", "hist_avg_p_fcf", 0.40),
+            ("ev_ebitda", "hist_avg_ev_ebitda", 0.35),
+            ("pe", "hist_avg_pe", 0.25),
         )
-        val_score = weighted_average([(abs_comp, 0.75), (peg_comp, 0.25)])
+    )
+    hist_score_pairs: list[tuple[Optional[float], float]] = []
+    hist_diffs: list[float] = []
+    for cur_k, hist_k, w in hist_weighted_pairs:
+        s, diff = _relative_multiple_score(m.get(cur_k), m.get(hist_k))
+        if s is not None and diff is not None:
+            hist_score_pairs.append((s, w))
+            hist_diffs.append(diff)
+    hist_comp = weighted_average(hist_score_pairs)
+    hist_diff_pct = round(float(median(hist_diffs)), 1) if hist_diffs else None
+
+    # Sector TTM multiples (reduced weight on TTM P/E)
+    sec_ttm_weighted = (
+        (("pe", 1.0),)
+        if financial_mode
+        else (("p_fcf", 0.45), ("ev_ebitda", 0.35), ("pe", 0.20))
+    )
+    sec_ttm_pairs: list[tuple[Optional[float], float]] = []
+    for k, w in sec_ttm_weighted:
+        s, _ = _relative_multiple_score(m.get(k), bench.get(k))
+        if s is not None:
+            sec_ttm_pairs.append((s, w))
+    sec_ttm_comp = weighted_average(sec_ttm_pairs)
+
+    val_score = weighted_average(
+        [
+            (fwd_pe_comp, 0.35),
+            (peg_comp, 0.30),
+            (hist_comp, 0.20),
+            (sec_ttm_comp, 0.15),
+        ]
+    )
 
     years_cnt = m.get("hist_years_count") or 0
     if hist_diff_pct is not None and years_cnt >= 2:
@@ -349,36 +789,54 @@ def score_equity(
         else:
             valuation_verdict = f"En ligne avec sa moyenne {years_cnt}A ({hist_diff_pct:+.0f} %)"
     elif val_score is not None:
-        if val_score >= 65.0:
-            valuation_verdict = "Valorisation attractive au regard des multiples"
+        if m.get("peg") is not None and 0 < m["peg"] <= 1.2 and val_score >= 65.0:
+            valuation_verdict = f"Croissance à prix raisonnable (PEG {m['peg']:.2f})"
+        elif val_score >= 65.0:
+            valuation_verdict = "Valorisation attractive au regard du secteur et du futur"
         elif val_score >= 45.0:
-            valuation_verdict = "Valorisation équilibrée"
+            valuation_verdict = "Valorisation équilibrée vs secteur"
         else:
-            valuation_verdict = "Valorisation exigeante"
+            valuation_verdict = "Valorisation exigeante vs secteur"
     else:
         valuation_verdict = "Données de valorisation limitées"
 
-    # 2. Croissance /100
-    g_breaks = [(-0.15, 5.0), (0.0, 25.0), (0.05, 45.0), (0.10, 65.0), (0.15, 80.0), (0.20, 90.0), (0.30, 100.0)]
-    rev_score = weighted_average(
+    # 2. Croissance /100 (Sector-relative + Forward EPS Growth priority)
+    rev_b = bench["rev_growth"]
+    eps_b = bench["eps_growth"]
+    fcf_b = bench["fcf_growth"]
+
+    fwd_eps_score = _relative_growth_score(m.get("forward_eps_growth"), eps_b)
+
+    if m.get("forward_rev_growth") is not None:
+        rev_score = weighted_average(
+            [
+                (_relative_growth_score(m.get("forward_rev_growth"), rev_b), 0.45),
+                (_relative_growth_score(m.get("rev_growth_1y"), rev_b), 0.30),
+                (_relative_growth_score(m.get("rev_growth_3y"), rev_b), 0.15),
+                (_relative_growth_score(m.get("rev_growth_5y"), rev_b), 0.10),
+            ]
+        )
+    else:
+        rev_score = weighted_average(
+            [
+                (_relative_growth_score(m.get("rev_growth_1y"), rev_b), 0.45),
+                (_relative_growth_score(m.get("rev_growth_3y"), rev_b), 0.35),
+                (_relative_growth_score(m.get("rev_growth_5y"), rev_b), 0.20),
+            ]
+        )
+
+    hist_eps_score = weighted_average(
         [
-            (piecewise_score(m.get("rev_growth_1y"), g_breaks), 0.45),
-            (piecewise_score(m.get("rev_growth_3y"), g_breaks), 0.35),
-            (piecewise_score(m.get("rev_growth_5y"), g_breaks), 0.20),
-        ]
-    )
-    eps_score = weighted_average(
-        [
-            (piecewise_score(m.get("eps_growth_1y"), g_breaks), 0.45),
-            (piecewise_score(m.get("eps_growth_3y"), g_breaks), 0.35),
-            (piecewise_score(m.get("eps_growth_5y"), g_breaks), 0.20),
+            (_relative_growth_score(m.get("eps_growth_1y"), eps_b), 0.45),
+            (_relative_growth_score(m.get("eps_growth_3y"), eps_b), 0.35),
+            (_relative_growth_score(m.get("eps_growth_5y"), eps_b), 0.20),
         ]
     )
     fcf_score = weighted_average(
         [
-            (piecewise_score(m.get("fcf_growth_1y"), g_breaks), 0.45),
-            (piecewise_score(m.get("fcf_growth_3y"), g_breaks), 0.35),
-            (piecewise_score(m.get("fcf_growth_5y"), g_breaks), 0.20),
+            (_relative_growth_score(m.get("fcf_growth_1y"), fcf_b), 0.45),
+            (_relative_growth_score(m.get("fcf_growth_3y"), fcf_b), 0.35),
+            (_relative_growth_score(m.get("fcf_growth_5y"), fcf_b), 0.20),
         ]
     )
 
@@ -391,6 +849,10 @@ def score_equity(
         glong = _first_not_none(m.get(k3), m.get(k5))
         if g1 is not None and glong is not None:
             deltas.append(g1 - glong)
+    if m.get("forward_eps_growth") is not None:
+        glong_eps = _first_not_none(m.get("eps_growth_3y"), m.get("eps_growth_5y"), m.get("eps_growth_1y"))
+        if glong_eps is not None:
+            deltas.append(m["forward_eps_growth"] - glong_eps)
 
     growth_trend = "Stable"
     dyn_score: Optional[float] = None
@@ -400,17 +862,23 @@ def score_equity(
         if avg_delta >= 0.03:
             growth_trend = "Accélération"
             dyn_score = min(100.0, 75.0 + avg_delta * 250.0)
-            bonus = min(8.0, avg_delta * 80.0)
+            bonus = min(6.0, avg_delta * 60.0)
         elif avg_delta <= -0.03:
             growth_trend = "Ralentissement"
             dyn_score = max(5.0, 45.0 + avg_delta * 250.0)
-            bonus = max(-8.0, avg_delta * 80.0)
+            bonus = max(-6.0, avg_delta * 60.0)
         else:
             growth_trend = "Stable"
             dyn_score = 55.0
 
     growth_base = weighted_average(
-        [(rev_score, 0.35), (eps_score, 0.35), (fcf_score, 0.20), (dyn_score, 0.10)]
+        [
+            (fwd_eps_score, 0.35),
+            (rev_score, 0.25),
+            (hist_eps_score, 0.20),
+            (fcf_score, 0.10),
+            (dyn_score, 0.10),
+        ]
     )
     growth_score = (
         round(max(0.0, min(100.0, growth_base + bonus * 0.5)), 1)
@@ -418,40 +886,23 @@ def score_equity(
         else None
     )
 
-    # 3. Qualité & Rentabilité /100
-    gm_s = piecewise_score(
-        m.get("gross_margin"),
-        [(0.10, 15.0), (0.25, 40.0), (0.40, 65.0), (0.55, 82.0), (0.70, 95.0), (0.80, 100.0)],
-    )
-    om_s = piecewise_score(
-        m.get("op_margin"),
-        [(0.0, 10.0), (0.08, 35.0), (0.15, 60.0), (0.25, 80.0), (0.35, 95.0), (0.45, 100.0)],
-    )
-    nm_s = piecewise_score(
-        m.get("net_margin"),
-        [(-0.05, 5.0), (0.0, 15.0), (0.08, 45.0), (0.15, 70.0), (0.25, 90.0), (0.35, 100.0)],
-    )
-    ret_breaks = [(0.0, 10.0), (0.05, 40.0), (0.12, 70.0), (0.20, 95.0), (0.30, 100.0)]
-    roe_s = piecewise_score(m.get("roe"), ret_breaks)
-    roic_s = piecewise_score(m.get("roic"), ret_breaks)
+    # 3. Qualité & Rentabilité /100 (100% Sector-relative)
+    gm_s = _relative_profitability_score(m.get("gross_margin"), bench["gross_margin"])
+    om_s = _relative_profitability_score(m.get("op_margin"), bench["op_margin"])
+    nm_s = _relative_profitability_score(m.get("net_margin"), bench["net_margin"])
+    roe_s = _relative_profitability_score(m.get("roe"), bench["roe"])
+    roic_s = _relative_profitability_score(m.get("roic"), bench["roic"])
     ret_s = weighted_average([(roe_s, 0.50), (roic_s, 0.50)])
-    fcf_conv_s = piecewise_score(
-        m.get("fcf_conversion"),
-        [(0.0, 10.0), (0.30, 20.0), (0.70, 70.0), (0.90, 95.0), (1.10, 100.0)],
-    )
+    fcf_conv_s = _relative_profitability_score(m.get("fcf_conversion"), bench["fcf_conversion"])
 
     quality_score = weighted_average(
-        [(gm_s, 0.25), (om_s, 0.25), (nm_s, 0.15), (ret_s, 0.20), (fcf_conv_s, 0.15)]
+        [(gm_s, 0.20), (om_s, 0.20), (nm_s, 0.20), (ret_s, 0.25), (fcf_conv_s, 0.15)]
     )
 
     # 4. Santé Financière /100
     if financial_mode:
-        fin_roe = piecewise_score(
-            m.get("roe"), [(0.0, 10.0), (0.05, 40.0), (0.10, 68.0), (0.15, 88.0), (0.22, 100.0)]
-        )
-        fin_nm = piecewise_score(
-            m.get("net_margin"), [(-0.05, 5.0), (0.05, 40.0), (0.15, 70.0), (0.25, 90.0), (0.35, 100.0)]
-        )
+        fin_roe = _relative_profitability_score(m.get("roe"), bench["roe"])
+        fin_nm = _relative_profitability_score(m.get("net_margin"), bench["net_margin"])
         fin_de = piecewise_score(
             m.get("debt_to_equity"), [(1.0, 90.0), (4.0, 70.0), (10.0, 50.0), (20.0, 25.0)]
         )
@@ -483,6 +934,11 @@ def score_equity(
         [(val_score, 0.25), (growth_score, 0.25), (quality_score, 0.30), (health_score, 0.20)]
     )
 
+    # Cycle-peak warning badge (non-destructive: does NOT overwrite the score)
+    cycle_peak_warning, cycle_peak_reason, _ = detect_cycle_peak(
+        quote, fundamentals, current_net_margin=m.get("net_margin")
+    )
+
     # Summary Badge
     q_v = quality_score or 0.0
     v_v = val_score or 50.0
@@ -506,15 +962,21 @@ def score_equity(
         badge, badge_tone = "À surveiller", "coral"
 
     growth_expl = f"Tendance : {growth_trend}"
-    if m.get("rev_growth_1y") is not None:
+    if m.get("forward_eps_growth") is not None:
+        growth_expl += f" (BPA prév. {m['forward_eps_growth'] * 100:+.1f} %)"
+    elif m.get("rev_growth_1y") is not None:
         growth_expl += f" (CA 1A {m['rev_growth_1y'] * 100:+.1f} %)"
 
     quality_parts: list[str] = []
-    if m.get("op_margin") is not None:
+    if m.get("net_margin") is not None:
+        quality_parts.append(
+            f"Marge nette {m['net_margin'] * 100:.1f} % (sect. {bench['net_margin'] * 100:.0f} %)"
+        )
+    elif m.get("op_margin") is not None:
         quality_parts.append(f"Marge opé {m['op_margin'] * 100:.1f} %")
     if m.get("roe") is not None:
         quality_parts.append(f"ROE {m['roe'] * 100:.1f} %")
-    quality_expl = " · ".join(quality_parts) if quality_parts else "Rentabilité des capitaux et marges"
+    quality_expl = " · ".join(quality_parts) if quality_parts else "Rentabilité relative au secteur"
 
     return sanitize_for_json(
         {
@@ -553,6 +1015,8 @@ def score_equity(
             "summary_tone": badge_tone,
             "valuation_verdict": valuation_verdict,
             "growth_trend": growth_trend,
+            "cycle_peak_warning": cycle_peak_warning,
+            "cycle_peak_reason": cycle_peak_reason,
             "historical_averages": {
                 "years_count": years_cnt,
                 "pe": m.get("hist_avg_pe"),
@@ -709,6 +1173,8 @@ def score_etf(quote: dict[str, Any], price_history_max: dict[str, Any]) -> dict[
             "summary_tone": badge_tone,
             "valuation_verdict": fees_expl,
             "growth_trend": "ETF",
+            "cycle_peak_warning": False,
+            "cycle_peak_reason": None,
             "historical_averages": None,
             "metrics": None,
             "etf_metrics": {
@@ -775,6 +1241,8 @@ def _write_asset_scores(
         asset.score_growth = (scores.get("growth") or {}).get("score")
         asset.score_quality = (scores.get("quality") or {}).get("score")
         asset.score_health = (scores.get("health") or {}).get("score")
+        asset.cycle_peak_warning = bool(scores.get("cycle_peak_warning", False))
+        asset.cycle_peak_reason = scores.get("cycle_peak_reason")
         asset.updated_at = utc_now()
 
     g_score = safe_float((scores.get("global") or {}).get("score"))

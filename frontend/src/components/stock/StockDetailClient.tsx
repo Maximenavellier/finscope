@@ -253,6 +253,8 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
         info={overview.info}
         updatedAt={overview.updated_at}
         isStale={overview.is_stale}
+        cyclePeakWarning={overview.scores.cycle_peak_warning}
+        cyclePeakReason={overview.scores.cycle_peak_reason}
         refreshing={refreshing}
         onRefresh={() => loadAll(true)}
       />

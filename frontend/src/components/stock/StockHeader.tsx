@@ -18,6 +18,8 @@ interface StockHeaderProps {
   info: StockInfoResponse;
   updatedAt: string;
   isStale: boolean;
+  cyclePeakWarning?: boolean;
+  cyclePeakReason?: string | null;
   refreshing: boolean;
   onRefresh: () => void;
 }
@@ -26,6 +28,8 @@ export function StockHeader({
   info,
   updatedAt,
   isStale,
+  cyclePeakWarning,
+  cyclePeakReason,
   refreshing,
   onRefresh,
 }: StockHeaderProps) {
@@ -129,6 +133,18 @@ export function StockHeader({
                   {info.asset_type === "ETF" && <Badge variant="secondary">ETF</Badge>}
                   {info.pea_eligible && <Badge variant="emerald">Éligible PEA</Badge>}
                   <Badge variant="outline">{info.region}</Badge>
+                  {cyclePeakWarning && (
+                    <Badge
+                      variant="amber"
+                      className="border-amber-300 bg-amber-100/90 font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/80 dark:text-amber-200"
+                      title={
+                        cyclePeakReason ||
+                        "Marge nette actuelle nettement supérieure à sa moyenne 5 ans ou exercice en perte récent."
+                      }
+                    >
+                      ⚠️ Haut de cycle / Marges atypiques
+                    </Badge>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">

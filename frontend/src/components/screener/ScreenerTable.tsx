@@ -122,6 +122,18 @@ export function ScreenerTable({ items, sortBy, sortDir, onSort }: ScreenerTableP
                         {item.pea_eligible && <Badge variant="emerald">PEA</Badge>}
                         {item.asset_type === "ETF" && <Badge variant="secondary">ETF</Badge>}
                         <Badge variant="outline">{item.region}</Badge>
+                        {item.cycle_peak_warning && (
+                          <Badge
+                            variant="amber"
+                            className="border-amber-300 bg-amber-100/90 px-1.5 py-0 text-[10px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/80 dark:text-amber-200"
+                            title={
+                              item.cycle_peak_reason ||
+                              "Marge nette actuelle atypique vs moyenne 5 ans ou perte récente."
+                            }
+                          >
+                            ⚠️ Haut de cycle / Marges atypiques
+                          </Badge>
+                        )}
                       </div>
                       <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
                         {item.name}
@@ -217,6 +229,20 @@ export function ScreenerTable({ items, sortBy, sortDir, onSort }: ScreenerTableP
                           {item.name}
                           {item.sector ? ` · ${item.sector}` : ""}
                         </span>
+                        {item.cycle_peak_warning && (
+                          <div className="mt-1">
+                            <Badge
+                              variant="amber"
+                              className="border-amber-300 bg-amber-100/90 px-1.5 py-0 text-[10px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/80 dark:text-amber-200"
+                              title={
+                                item.cycle_peak_reason ||
+                                "Marge nette actuelle atypique vs moyenne 5 ans ou perte récente."
+                              }
+                            >
+                              ⚠️ Haut de cycle / Marges atypiques
+                            </Badge>
+                          </div>
+                        )}
                       </Link>
                     </td>
 
