@@ -6,7 +6,6 @@ import { Loader2, Search } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
 import { ExpandableChartCard } from "@/components/stock/ExpandableChartCard";
-import { Badge } from "@/components/ui/badge";
 import { getPortfolioPerformance, peekPortfolioPerformanceCache, searchAssets } from "@/lib/api";
 import { formatDateFR, formatPercent, formatPrice, isValidNumber } from "@/lib/formatters";
 import type { PortfolioPerformanceResponse, SearchAssetItem } from "@/lib/types";
@@ -38,12 +37,12 @@ interface PortfolioPerformanceCardProps {
 const savedPerfUiState: {
   period: string;
   benchmark: string;
-  scaleMode: "base100" | "pct" | "value";
+  scaleMode: "pct" | "value";
   calcMode: "real" | "backtest";
 } = {
   period: "1Y",
   benchmark: "^GSPC",
-  scaleMode: "base100",
+  scaleMode: "pct",
   calcMode: "real",
 };
 
@@ -60,7 +59,7 @@ export function PortfolioPerformanceCard({
   const [benchmark, setBenchmark] = useState(savedPerfUiState.benchmark);
   const [customQuery, setCustomQuery] = useState("");
   const [suggestions, setSuggestions] = useState<SearchAssetItem[]>([]);
-  const [scaleMode, setScaleMode] = useState<"base100" | "pct" | "value">(savedPerfUiState.scaleMode);
+  const [scaleMode, setScaleMode] = useState<"pct" | "value">(savedPerfUiState.scaleMode);
   const [calcMode, setCalcMode] = useState<"real" | "backtest">(savedPerfUiState.calcMode);
   const [data, setData] = useState<PortfolioPerformanceResponse | null>(() =>
     positionsCount > 0
@@ -171,18 +170,10 @@ export function PortfolioPerformanceCard({
     if (!data || data.points.length === 0) return {};
     const dates = data.points.map((p) => formatDateFR(p.date));
     const portSeries = data.points.map((p) =>
-      scaleMode === "value"
-        ? (p.portfolio_value ?? null)
-        : scaleMode === "base100"
-          ? p.portfolio_base100
-          : p.portfolio_pct
+      scaleMode === "value" ? (p.portfolio_value ?? null) : p.portfolio_pct
     );
     const secondSeries = data.points.map((p) =>
-      scaleMode === "value"
-        ? (p.invested_value ?? null)
-        : scaleMode === "base100"
-          ? p.benchmark_base100
-          : p.benchmark_pct
+      scaleMode === "value" ? (p.invested_value ?? null) : p.benchmark_pct
     );
 
     const textColor = isDark ? "#94A3B8" : "#64748B";
@@ -242,11 +233,7 @@ export function PortfolioPerformanceCard({
           const pValStr = isValidNumber(pt.portfolio_value)
             ? formatPrice(pt.portfolio_value, chartCurrency)
             : null;
-          const pPctStr = formatPercent(pt.portfolio_pct, { signed: true });
-          const pPerfStr =
-            scaleMode === "base100"
-              ? `${pt.portfolio_base100.toFixed(1).replace(".", ",")} pts (${pPctStr})`
-              : pPctStr;
+          const pPerfStr = formatPercent(pt.portfolio_pct, { signed: true });
 
           const bPriceStr = isValidNumber(pt.benchmark_price)
             ? isIndexBench
@@ -256,11 +243,7 @@ export function PortfolioPerformanceCard({
                 })
               : formatPrice(pt.benchmark_price, chartCurrency)
             : null;
-          const bPctStr = formatPercent(pt.benchmark_pct, { signed: true });
-          const bPerfStr =
-            scaleMode === "base100"
-              ? `${pt.benchmark_base100.toFixed(1).replace(".", ",")} pts (${bPctStr})`
-              : bPctStr;
+          const bPerfStr = formatPercent(pt.benchmark_pct, { signed: true });
 
           return [
             `<div style="font-weight:600;margin-bottom:4px;">${dateLabel}</div>`,
@@ -306,9 +289,7 @@ export function PortfolioPerformanceCard({
           formatter: (v: number) =>
             scaleMode === "value"
               ? `${Math.round(v).toLocaleString("fr-FR")} ${chartCurrency === "USD" ? "$" : "€"}`
-              : scaleMode === "base100"
-                ? `${v}`
-                : `${v} %`,
+              : `${v} %`,
         },
         splitLine: { lineStyle: { color: splitColor } },
       },
@@ -349,7 +330,7 @@ export function PortfolioPerformanceCard({
                   silent: true,
                   lineStyle: { color: splitColor, type: "dashed", width: 1 },
                   label: { show: false },
-                  data: [{ yAxis: scaleMode === "base100" ? 100 : 0 }],
+                  data: [{ yAxis: 0 }],
                 },
               }
             : {}),
@@ -400,7 +381,6 @@ export function PortfolioPerformanceCard({
         <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
           {(
             [
-              { id: "base100", label: "Base 100" },
               { id: "pct", label: "Var. %" },
               { id: "value", label: `Patrimoine (${displayCurrency === "USD" ? "$" : "€"})` },
             ] as const
@@ -517,14 +497,6 @@ export function PortfolioPerformanceCard({
 
   const hasPoints = Boolean(data && data.points.length >= 2);
   const alpha = data?.alpha_pts;
-  const avgAlpha = data?.avg_alpha_pts;
-  const lastPt = hasPoints && data ? data.points[data.points.length - 1] : null;
-  const lastVal = lastPt && isValidNumber(lastPt.portfolio_value) ? lastPt.portfolio_value : null;
-  const lastInv = lastPt && isValidNumber(lastPt.invested_value) ? lastPt.invested_value : null;
-  const totalGain = lastVal !== null && lastInv !== null ? lastVal - lastInv : null;
-  const gainPctOnCost =
-    totalGain !== null && lastInv !== null && lastInv > 0 ? (totalGain / lastInv) * 100 : null;
-  const chartCur = data?.currency || displayCurrency;
 
   return (
     <ExpandableChartCard
@@ -542,7 +514,7 @@ export function PortfolioPerformanceCard({
         scaleMode === "value" ? "" : ` · Indice : ${data?.benchmark_name || benchmark}`
       }`}
       tooltip="Mesure la vraie performance de votre portefeuille en TWR (Time-Weighted Return) : chaque titre entre à sa date d'achat sans créer de faux saut lorsque vous ajoutez du capital. Le mode Patrimoine compare directement votre capital investi à la valeur actuelle."
-      tooltipExample="Exemple : Si tu pars de 100 et arrives à 125 pendant que le S&P 500 passe à 118, tu as battu l'indice de +7 points. En gros, tu vois si tes choix d'actions battent un simple ETF."
+      tooltipExample="Exemple : Si ton portefeuille gagne +25 % pendant que le S&P 500 fait +18 %, tu as battu l'indice de +7 points. En gros, tu vois si tes choix d'actions battent un simple ETF."
       option={compactOption}
       modalOption={modalOption}
       topControls={topControls}
@@ -556,51 +528,51 @@ export function PortfolioPerformanceCard({
       downloadName={`portefeuille-${scaleMode === "value" ? "patrimoine" : benchmark}-${period}`}
       footer={
         data && hasPoints ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {lastInv !== null && lastVal !== null && totalGain !== null && (
-              <>
-                <Badge variant="secondary" className="tabular-nums">
-                  Investi : {formatPrice(lastInv, chartCur)}
-                </Badge>
-                <Badge variant="outline" className="tabular-nums font-semibold">
-                  Valeur : {formatPrice(lastVal, chartCur)}
-                </Badge>
-                <Badge
-                  variant={totalGain >= 0 ? "emerald" : "coral"}
-                  className="tabular-nums font-semibold"
-                  title="Montant des plus-values et rendement sur votre capital investi"
-                >
-                  Plus-value : {totalGain > 0 ? "+" : ""}
-                  {formatPrice(totalGain, chartCur)}
-                  {gainPctOnCost !== null
-                    ? ` (${formatPercent(gainPctOnCost, { signed: true })})`
-                    : ""}
-                </Badge>
-              </>
-            )}
-            <Badge variant={(data.portfolio_perf_pct ?? 0) >= 0 ? "emerald" : "coral"}>
-              Perf Portefeuille : {formatPercent(data.portfolio_perf_pct, { signed: true })}
-            </Badge>
-            <Badge variant="secondary">
-              Perf {data.benchmark_name || data.benchmark} :{" "}
-              {formatPercent(data.benchmark_perf_pct, { signed: true })}
-            </Badge>
-            {isValidNumber(alpha) && (
-              <Badge variant={alpha >= 0 ? "emerald" : "coral"} className="font-semibold">
-                Surperformance / Alpha : {alpha > 0 ? "+" : ""}
-                {alpha.toFixed(2).replace(".", ",")} pts
-              </Badge>
-            )}
-            {isValidNumber(avgAlpha) && (
-              <Badge
-                variant={avgAlpha >= 0 ? "emerald" : "coral"}
-                className="font-semibold"
-                title="Moyenne quotidienne de l'écart (Portefeuille − Benchmark) sur toute la période affichée"
+          <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-3 sm:divide-x sm:divide-slate-200/80 dark:sm:divide-slate-800">
+            <div className="space-y-0.5">
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Perf. Portefeuille
+              </p>
+              <p
+                className={cn(
+                  "text-lg font-bold tabular-nums",
+                  (data.portfolio_perf_pct ?? 0) >= 0
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-rose-600 dark:text-rose-400"
+                )}
               >
-                Écart moyen : {avgAlpha > 0 ? "+" : ""}
-                {avgAlpha.toFixed(2).replace(".", ",")} pts
-              </Badge>
-            )}
+                {formatPercent(data.portfolio_perf_pct, { signed: true })}
+              </p>
+            </div>
+
+            <div className="space-y-0.5 sm:pl-5">
+              <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Perf. {data.benchmark_name || data.benchmark}
+              </p>
+              <p className="text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                {formatPercent(data.benchmark_perf_pct, { signed: true })}
+              </p>
+            </div>
+
+            <div className="space-y-0.5 sm:pl-5">
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Surperformance (Alpha)
+              </p>
+              <p
+                className={cn(
+                  "text-lg font-bold tabular-nums",
+                  isValidNumber(alpha)
+                    ? alpha >= 0
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-rose-600 dark:text-rose-400"
+                    : "text-slate-400"
+                )}
+              >
+                {isValidNumber(alpha)
+                  ? `${alpha > 0 ? "+" : ""}${alpha.toFixed(2).replace(".", ",")} pts`
+                  : "—"}
+              </p>
+            </div>
           </div>
         ) : null
       }

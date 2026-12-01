@@ -361,6 +361,78 @@ def test_financial_currency_conversion_scales_statements_and_preserves_ratios():
     assert c["shares_outstanding"] == 5.186e9
 
 
+def test_portfolio_performance_invariant_to_benchmark_holidays(client, db_session, monkeypatch):
+    from datetime import datetime, timezone
+
+    from app.db.models import PortfolioPosition
+
+    db_session.add(
+        PortfolioPosition(
+            ticker="PUST.PA",
+            envelope="PEA",
+            quantity=10.0,
+            pru=100.0,
+            currency="EUR",
+            purchase_date="2026-05-01",
+        )
+    )
+    db_session.commit()
+
+    monkeypatch.setattr(
+        "app.services.portfolio_service.utc_now",
+        lambda: datetime(2026, 5, 9, 12, 0, tzinfo=timezone.utc),
+    )
+    monkeypatch.setattr(
+        "app.services.portfolio_service.market_data_service.get_eurusd_rate",
+        lambda db, refresh=False: {"rate": 1.0},
+    )
+
+    # Portfolio ETF trades May 1, 2, 4, 5, 6, 7
+    port_pts = [
+        {"date": "2026-05-01", "close": 100.0},
+        {"date": "2026-05-02", "close": 102.0},
+        {"date": "2026-05-04", "close": 105.0},
+        {"date": "2026-05-05", "close": 104.0},
+        {"date": "2026-05-06", "close": 108.0},
+        {"date": "2026-05-07", "close": 112.0},
+    ]
+    # Benchmark A misses May 4 & May 7 (e.g. US holidays); Benchmark B misses May 1 & May 5 (e.g. EU holidays)
+    bench_a_pts = [
+        {"date": "2026-05-01", "close": 5000.0},
+        {"date": "2026-05-02", "close": 5050.0},
+        {"date": "2026-05-05", "close": 5100.0},
+        {"date": "2026-05-06", "close": 5150.0},
+    ]
+    bench_b_pts = [
+        {"date": "2026-05-02", "close": 500.0},
+        {"date": "2026-05-04", "close": 510.0},
+        {"date": "2026-05-06", "close": 520.0},
+        {"date": "2026-05-07", "close": 530.0},
+    ]
+
+    def _fake_hist(db, sym, period="1Y", currency=None, refresh=False):
+        if sym == "PUST.PA":
+            return {"points": port_pts, "native_currency": "EUR"}
+        if sym == "^GSPC":
+            return {"points": bench_a_pts, "native_currency": "USD"}
+        if sym == "CW8.PA":
+            return {"points": bench_b_pts, "native_currency": "EUR"}
+        return None
+
+    monkeypatch.setattr(
+        "app.services.portfolio_service.market_data_service.get_price_history",
+        _fake_hist,
+    )
+
+    r1 = client.get("/api/portfolio/performance?period=1M&benchmark=%5EGSPC&mode=real&refresh=true")
+    r2 = client.get("/api/portfolio/performance?period=1M&benchmark=CW8.PA&mode=real&refresh=true")
+    assert r1.status_code == 200 and r2.status_code == 200
+    d1, d2 = r1.json(), r2.json()
+    assert d1["portfolio_perf_pct"] == d2["portfolio_perf_pct"] == 12.0
+    assert [p["date"] for p in d1["points"]] == [p["date"] for p in d2["points"]]
+
+
+
 
 
 

@@ -1300,8 +1300,20 @@ class PortfolioService:
         if len(bench_points) < 2:
             return _empty_perf("backtest", "Backtest composition actuelle")
 
-        bench_dates = [d for d, _ in bench_points]
-        bench_closes = [c for _, c in bench_points]
+        raw_bench_dates = [d for d, _ in bench_points]
+        raw_bench_closes = [c for _, c in bench_points]
+
+        # Build benchmark-independent portfolio trading calendar (union of all held positions' trading dates)
+        # so switching benchmarks (e.g. US ^GSPC vs EU CW8.PA holidays) NEVER alters portfolio performance.
+        port_date_set: set[str] = set()
+        for h in hist_by_ticker.values():
+            for pt in h.get("points") or []:
+                d_str = pt.get("date")
+                c_val = safe_float(pt.get("close"))
+                if d_str and c_val is not None and c_val > 0:
+                    port_date_set.add(str(d_str))
+
+        bench_dates = sorted(port_date_set) if len(port_date_set) >= 2 else list(raw_bench_dates)
 
         # Append / update a live "Today" point from real-time quotes on weekdays so today's curve is never missing
         now_dt = utc_now()
@@ -1310,8 +1322,8 @@ class PortfolioService:
         live_quotes_target: dict[str, float] = {}
         if today_date.weekday() < 5 and bench_dates:
             try:
-                last_bench_date = date.fromisoformat(bench_dates[-1])
-                days_gap = (today_date - last_bench_date).days
+                last_master_date = date.fromisoformat(bench_dates[-1])
+                days_gap = (today_date - last_master_date).days
             except Exception:
                 days_gap = 99
             if 0 <= days_gap <= 3:
@@ -1330,20 +1342,33 @@ class PortfolioService:
                         return None
 
                 live_bench = _live_quote_target(bench_sym, str(bench_hist.get("native_currency") or "USD"))
+                if live_bench is not None and live_bench > 0:
+                    if raw_bench_dates[-1] < today_str:
+                        raw_bench_dates.append(today_str)
+                        raw_bench_closes.append(live_bench)
+                    elif raw_bench_dates[-1] == today_str:
+                        raw_bench_closes[-1] = live_bench
+
                 if bench_dates[-1] < today_str:
                     bench_dates.append(today_str)
-                    bench_closes.append(live_bench if live_bench is not None else bench_closes[-1])
-                elif bench_dates[-1] == today_str and live_bench is not None:
-                    bench_closes[-1] = live_bench
 
                 if period_norm == "1D" and len(bench_dates) > 2:
                     bench_dates = bench_dates[-2:]
-                    bench_closes = bench_closes[-2:]
 
                 for t_sym in unique_tickers:
                     lq = _live_quote_target(t_sym)
                     if lq is not None and lq > 0:
                         live_quotes_target[t_sym] = lq
+
+        if period_norm == "1D" and len(bench_dates) > 2:
+            bench_dates = bench_dates[-2:]
+
+        # Forward-fill (ffill) benchmark prices onto the portfolio's trading dates
+        # so benchmark holidays never drop portfolio days.
+        bench_closes: list[float] = []
+        for d in bench_dates:
+            b_idx = bisect_right(raw_bench_dates, d) - 1
+            bench_closes.append(raw_bench_closes[b_idx] if b_idx >= 0 else raw_bench_closes[0])
 
         lots_by_pos: dict[int, list[PortfolioLot]] = defaultdict(list)
         for lot in lots_all:
