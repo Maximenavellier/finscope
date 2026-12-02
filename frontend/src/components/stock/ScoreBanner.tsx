@@ -257,6 +257,42 @@ export function ScoreBanner({ scores, currency }: { scores: ScoresBundle; curren
     );
   }
 
+  const isEtf = scores.mode === "ETF";
+  const hasEtfTer = isEtf
+    ? scores.etf_metrics
+      ? isValidNumber(scores.etf_metrics.ter_pct)
+      : isValidNumber(scores.valuation.score)
+    : true;
+  const hasEtfAum = isEtf
+    ? scores.etf_metrics
+      ? isValidNumber(scores.etf_metrics.aum)
+      : isValidNumber(scores.quality.score)
+    : true;
+
+  const visiblePillars: ScorePillar[] = isEtf
+    ? [
+        ...(hasEtfTer ? [scores.valuation] : []),
+        scores.growth,
+        ...(hasEtfAum ? [scores.quality] : []),
+        scores.health,
+      ]
+    : [scores.valuation, scores.growth, scores.quality, scores.health];
+
+  const pillarsGridClass =
+    visiblePillars.length === 1
+      ? "grid-cols-1"
+      : visiblePillars.length === 3
+        ? "sm:grid-cols-3"
+        : "sm:grid-cols-2";
+
+  const etfMetricsCount = 5 + (hasEtfTer ? 1 : 0) + (hasEtfAum ? 1 : 0);
+  const etfMetricsGridClass =
+    etfMetricsCount === 5
+      ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
+      : etfMetricsCount === 6
+        ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6"
+        : "grid-cols-2 sm:grid-cols-4 lg:grid-cols-7";
+
   return (
     <Card>
       <CardContent className="space-y-5 p-5 sm:p-6">
@@ -299,12 +335,11 @@ export function ScoreBanner({ scores, currency }: { scores: ScoresBundle; curren
             )}
           </div>
 
-          {/* Colonne droite : Les 4 Piliers en grille 2x2 */}
-          <div className="grid gap-3.5 sm:grid-cols-2">
-            <PillarCard pillar={scores.valuation} />
-            <PillarCard pillar={scores.growth} />
-            <PillarCard pillar={scores.quality} />
-            <PillarCard pillar={scores.health} />
+          {/* Colonne droite : Les Piliers */}
+          <div className={cn("grid gap-3.5", pillarsGridClass)}>
+            {visiblePillars.map((pillar) => (
+              <PillarCard key={pillar.label} pillar={pillar} />
+            ))}
           </div>
         </div>
 
@@ -329,19 +364,28 @@ export function ScoreBanner({ scores, currency }: { scores: ScoresBundle; curren
         )}
 
         {scores.mode === "ETF" && scores.etf_metrics && (
-          <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200/70 bg-slate-50/60 p-3.5 dark:border-slate-800/70 dark:bg-slate-900/40 sm:grid-cols-4 lg:grid-cols-7">
-            <div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">Frais (TER)</p>
-              <p className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                {formatPercent(scores.etf_metrics.ter_pct, { decimals: 2 })}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">Encours (AUM)</p>
-              <p className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                {formatDisplayCompact(scores.etf_metrics.aum, currency)}
-              </p>
-            </div>
+          <div
+            className={cn(
+              "grid gap-3 rounded-xl border border-slate-200/70 bg-slate-50/60 p-3.5 dark:border-slate-800/70 dark:bg-slate-900/40",
+              etfMetricsGridClass
+            )}
+          >
+            {hasEtfTer && (
+              <div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Frais (TER)</p>
+                <p className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                  {formatPercent(scores.etf_metrics.ter_pct, { decimals: 2 })}
+                </p>
+              </div>
+            )}
+            {hasEtfAum && (
+              <div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Encours (AUM)</p>
+                <p className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                  {formatDisplayCompact(scores.etf_metrics.aum, currency)}
+                </p>
+              </div>
+            )}
             <div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">Perf 1A</p>
               <p className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
