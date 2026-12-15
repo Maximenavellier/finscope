@@ -24,6 +24,7 @@ import {
   getStockScoreHistory,
   getStockSegments,
   getStockSurprises,
+  getTickerPortfolioActivity,
 } from "@/lib/api";
 import type {
   AnalystsResponse,
@@ -34,6 +35,7 @@ import type {
   StockNewsResponse,
   StockOverviewResponse,
   SurprisesResponse,
+  TickerPortfolioActivityResponse,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -49,6 +51,8 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
   const [analysts, setAnalysts] = useState<AnalystsResponse | null>(null);
   const [scoreHistory, setScoreHistory] = useState<ScoreHistoryResponse | null>(null);
   const [news, setNews] = useState<StockNewsResponse | null>(null);
+  const [portfolioActivity, setPortfolioActivity] =
+    useState<TickerPortfolioActivityResponse | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -122,14 +126,19 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
         setAnalysts(null);
         setScoreHistory(null);
         setNews(null);
+        setPortfolioActivity(null);
       }
       setError(null);
 
       try {
-        // Phase 1: Overview first (populates backend caches in a single call and avoids Render 512MB RAM spikes)
-        const ov = await getStockOverview(ticker, forceRefresh);
+        // Phase 1: Overview + lightweight local portfolio activity in parallel
+        const [ov, actRes] = await Promise.all([
+          getStockOverview(ticker, forceRefresh),
+          getTickerPortfolioActivity(ticker).catch(() => null),
+        ]);
         if (requestIdRef.current !== reqId) return;
         setOverview(ov);
+        if (actRes) setPortfolioActivity(actRes);
         setLoading(false);
         // Stop the refresh spinner as soon as the main overview ("Actualisé maintenant") is updated;
         // secondary panels (charts, news, surprises, open tabs) continue refreshing quietly in background.
@@ -258,6 +267,12 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
         isStale={overview.is_stale}
         cyclePeakWarning={overview.scores.cycle_peak_warning}
         cyclePeakReason={overview.scores.cycle_peak_reason}
+        portfolioActivity={portfolioActivity}
+        onPortfolioChanged={() => {
+          getTickerPortfolioActivity(ticker)
+            .then((res) => setPortfolioActivity(res))
+            .catch(() => {});
+        }}
         refreshing={refreshing}
         onRefresh={() => loadAll(true)}
       />
@@ -306,6 +321,7 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
           scoreHistory={scoreHistory}
           surprises={surprises}
           news={news}
+          transactions={portfolioActivity?.transactions || []}
         />
       )}
 

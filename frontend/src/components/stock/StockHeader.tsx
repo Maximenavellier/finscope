@@ -11,7 +11,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { getWatchlist } from "@/lib/api";
 import { formatCompactNumber, formatDateFR, formatPercent, formatPrice, formatRelativeTime, isValidNumber } from "@/lib/formatters";
-import type { StockInfoResponse, WatchlistItemEnriched } from "@/lib/types";
+import type {
+  StockInfoResponse,
+  TickerPortfolioActivityResponse,
+  WatchlistItemEnriched,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 interface StockHeaderProps {
@@ -20,6 +24,8 @@ interface StockHeaderProps {
   isStale: boolean;
   cyclePeakWarning?: boolean;
   cyclePeakReason?: string | null;
+  portfolioActivity?: TickerPortfolioActivityResponse | null;
+  onPortfolioChanged?: () => void;
   refreshing: boolean;
   onRefresh: () => void;
 }
@@ -30,6 +36,8 @@ export function StockHeader({
   isStale,
   cyclePeakWarning,
   cyclePeakReason,
+  portfolioActivity,
+  onPortfolioChanged,
   refreshing,
   onRefresh,
 }: StockHeaderProps) {
@@ -133,6 +141,34 @@ export function StockHeader({
                   {info.asset_type === "ETF" && <Badge variant="secondary">ETF</Badge>}
                   {info.pea_eligible && <Badge variant="emerald">Éligible PEA</Badge>}
                   <Badge variant="outline">{info.region}</Badge>
+                  {portfolioActivity?.in_portfolio && (
+                    <Link
+                      href="/portfolio"
+                      title={[
+                        "Action présente dans votre portefeuille",
+                        portfolioActivity.envelopes.length > 0
+                          ? `Enveloppe : ${portfolioActivity.envelopes.join(", ")}`
+                          : null,
+                        isValidNumber(portfolioActivity.total_quantity)
+                          ? `Quantité : ${portfolioActivity.total_quantity}`
+                          : null,
+                        isValidNumber(portfolioActivity.avg_pru_eur)
+                          ? `PRU moyen : ${formatPrice(portfolioActivity.avg_pru_eur, "EUR")}`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50/90 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
+                    >
+                      <Briefcase className="h-3 w-3" />
+                      <span>Dans votre portefeuille</span>
+                      {portfolioActivity.envelopes.length > 0 && (
+                        <span className="text-[10px] font-medium opacity-80">
+                          · {portfolioActivity.envelopes.join("/")}
+                        </span>
+                      )}
+                    </Link>
+                  )}
                   {cyclePeakWarning && (
                     <Badge
                       variant="amber"
@@ -297,7 +333,10 @@ export function StockHeader({
         defaultEnvelope={info.pea_eligible ? "PEA" : "CTO"}
         defaultCurrency="EUR"
         defaultPru={defaultEurPru ?? info.price}
-        onSaved={() => showNotice(`${info.ticker} ajouté au portefeuille avec succès !`)}
+        onSaved={() => {
+          showNotice(`${info.ticker} ajouté au portefeuille avec succès !`);
+          onPortfolioChanged?.();
+        }}
       />
 
       <WatchlistModal

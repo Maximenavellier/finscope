@@ -30,6 +30,7 @@ class SearchAssetItem(BaseModel):
     logo_url: Optional[str] = None
     price: Optional[float] = None
     score_global: Optional[float] = None
+    in_portfolio: bool = False
 
 
 class SearchResponse(BaseModel):

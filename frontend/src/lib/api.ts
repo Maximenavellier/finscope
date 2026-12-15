@@ -28,6 +28,7 @@ import type {
   StockOverviewResponse,
   SurprisesResponse,
   SystemStatusResponse,
+  TickerPortfolioActivityResponse,
   WatchlistItemEnriched,
   WatchlistResponse,
 } from "./types";
@@ -520,6 +521,14 @@ export async function postFairValue(
 
 export async function getPortfolio(refresh = false): Promise<PortfolioDashboardResponse> {
   return executeFetch<PortfolioDashboardResponse>(`/api/portfolio?${refresh ? "force=true" : "refresh=false"}`);
+}
+
+export async function getTickerPortfolioActivity(
+  ticker: string
+): Promise<TickerPortfolioActivityResponse> {
+  return executeFetch<TickerPortfolioActivityResponse>(
+    `/api/portfolio/ticker/${encodeURIComponent(ticker)}/activity`
+  );
 }
 
 export async function savePortfolioCash(cash_eur: number): Promise<{ cash_eur: number }> {

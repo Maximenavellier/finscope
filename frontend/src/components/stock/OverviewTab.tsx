@@ -15,6 +15,7 @@ import type {
   StockInfoResponse,
   StockNewsResponse,
   SurprisesResponse,
+  TickerTransactionItem,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +27,7 @@ interface OverviewTabProps {
   scoreHistory?: ScoreHistoryResponse | null;
   surprises?: SurprisesResponse | null;
   news?: StockNewsResponse | null;
+  transactions?: TickerTransactionItem[];
 }
 
 interface KpiItem {
@@ -43,6 +45,7 @@ export function OverviewTab({
   scoreHistory,
   surprises,
   news,
+  transactions,
 }: OverviewTabProps) {
   const [descExpanded, setDescExpanded] = useState(false);
   const m = scores.metrics || {};
@@ -275,7 +278,12 @@ export function OverviewTab({
         </Card>
       )}
 
-      <PriceChartCard ticker={info.ticker} initialPrices={prices} fairValue={fairValue} />
+      <PriceChartCard
+        ticker={info.ticker}
+        initialPrices={prices}
+        fairValue={fairValue}
+        transactions={transactions}
+      />
 
       <ScoreHistoryCard scoreHistory={scoreHistory ?? null} currency={info.currency} />
 

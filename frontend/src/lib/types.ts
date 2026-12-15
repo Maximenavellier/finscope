@@ -28,6 +28,7 @@ export interface SearchAssetItem {
   logo_url?: string | null;
   price?: number | null;
   score_global?: number | null;
+  in_portfolio?: boolean;
 }
 
 export interface SearchResponse {
@@ -590,6 +591,33 @@ export interface PortfolioDashboardResponse {
   updated_at: string;
 }
 
+export interface TickerTransactionItem {
+  id: string;
+  type: "buy" | "sell";
+  date: string;
+  envelope: string;
+  quantity?: number | null;
+  price_input?: number | null;
+  currency: string;
+  price_eur?: number | null;
+  amount_eur?: number | null;
+  realized_pnl_eur?: number | null;
+  realized_pnl_pct?: number | null;
+  is_full_sale: boolean;
+  notes?: string | null;
+}
+
+export interface TickerPortfolioActivityResponse {
+  ticker: string;
+  in_portfolio: boolean;
+  envelopes: string[];
+  total_quantity?: number | null;
+  avg_pru_eur?: number | null;
+  total_cost_eur: number;
+  positions_count: number;
+  transactions: TickerTransactionItem[];
+}
+
 export interface StockNewsItem {
   title: string;
   publisher?: string | null;
@@ -687,6 +715,7 @@ export interface ScreenerItem {
   score_health?: number | null;
   cycle_peak_warning?: boolean;
   cycle_peak_reason?: string | null;
+  in_portfolio?: boolean;
   updated_at?: string | null;
 }
 

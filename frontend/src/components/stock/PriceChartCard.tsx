@@ -11,7 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EChart } from "@/components/ui/echart";
 import { getStockPrices } from "@/lib/api";
 import { currencySymbol, formatDateFR, formatPercent, formatPrice, isValidNumber } from "@/lib/formatters";
-import type { PriceHistoryResponse } from "@/lib/types";
+import type { PriceHistoryResponse, TickerTransactionItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const PERIODS = [
@@ -23,13 +23,57 @@ const PERIODS = [
   { key: "MAX", label: "MAX" },
 ];
 
+const MS_PER_DAY = 86_400_000;
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function findNearestPointIndex(
+  pointTimestamps: number[],
+  txDate: string
+): number {
+  if (pointTimestamps.length === 0 || !txDate) return -1;
+  const txTs = Date.parse(txDate.slice(0, 10));
+  if (!Number.isFinite(txTs)) return -1;
+  const firstTs = pointTimestamps[0];
+  const lastTs = pointTimestamps[pointTimestamps.length - 1];
+  const edgeToleranceMs = 7 * MS_PER_DAY;
+  if (txTs < firstTs - edgeToleranceMs || txTs > lastTs + edgeToleranceMs) {
+    return -1;
+  }
+
+  let bestIdx = 0;
+  let bestDiff = Math.abs(pointTimestamps[0] - txTs);
+  for (let i = 1; i < pointTimestamps.length; i++) {
+    const diff = Math.abs(pointTimestamps[i] - txTs);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestIdx = i;
+    } else if (pointTimestamps[i] > txTs) {
+      break;
+    }
+  }
+  return bestIdx;
+}
+
 interface PriceChartCardProps {
   ticker: string;
   initialPrices: PriceHistoryResponse | null;
   fairValue?: number | null;
+  transactions?: TickerTransactionItem[];
 }
 
-export function PriceChartCard({ ticker, initialPrices, fairValue }: PriceChartCardProps) {
+export function PriceChartCard({
+  ticker,
+  initialPrices,
+  fairValue,
+  transactions = [],
+}: PriceChartCardProps) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const { displayCurrency } = useDisplayCurrency();
@@ -49,6 +93,7 @@ export function PriceChartCard({ ticker, initialPrices, fairValue }: PriceChartC
   const [showVolume, setShowVolume] = useState(false);
   const [showFairValue, setShowFairValue] = useState(true);
   const [showSplits, setShowSplits] = useState(true);
+  const [showTransactions, setShowTransactions] = useState(true);
 
   useEffect(() => {
     if (initialPrices) {
@@ -99,6 +144,49 @@ export function PriceChartCard({ ticker, initialPrices, fairValue }: PriceChartC
     const fx = isValidNumber(prices.fx_rate_applied) ? prices.fx_rate_applied : 1;
     return Number((fairValue * fx).toFixed(2));
   }, [fairValue, prices]);
+
+  const txStats = useMemo(() => {
+    let buys = 0;
+    let sells = 0;
+    for (const tx of transactions) {
+      if (tx.type === "buy") buys += 1;
+      else if (tx.type === "sell") sells += 1;
+    }
+    return { buys, sells, total: buys + sells };
+  }, [transactions]);
+
+  const matchedTransactions = useMemo(() => {
+    const byIndex = new Map<number, TickerTransactionItem[]>();
+    const buyGroups = new Map<number, TickerTransactionItem[]>();
+    const sellGroups = new Map<number, TickerTransactionItem[]>();
+    let visibleCount = 0;
+
+    if (!prices || prices.points.length === 0 || transactions.length === 0) {
+      return { byIndex, buyGroups, sellGroups, visibleCount };
+    }
+
+    const pointTs = prices.points.map((p) => Date.parse(p.date.slice(0, 10)));
+    for (const tx of transactions) {
+      const idx = findNearestPointIndex(pointTs, tx.date);
+      if (idx < 0) continue;
+      visibleCount += 1;
+      const list = byIndex.get(idx) ?? [];
+      list.push(tx);
+      byIndex.set(idx, list);
+
+      if (tx.type === "buy") {
+        const g = buyGroups.get(idx) ?? [];
+        g.push(tx);
+        buyGroups.set(idx, g);
+      } else {
+        const g = sellGroups.get(idx) ?? [];
+        g.push(tx);
+        sellGroups.set(idx, g);
+      }
+    }
+
+    return { byIndex, buyGroups, sellGroups, visibleCount };
+  }, [prices, transactions]);
 
   const option = useMemo<EChartsOption>(() => {
     if (!prices || prices.points.length === 0) return {};
@@ -208,6 +296,78 @@ export function PriceChartCard({ ticker, initialPrices, fairValue }: PriceChartC
       });
     }
 
+    if (showTransactions && matchedTransactions.buyGroups.size > 0) {
+      const buyPinData = Array.from(matchedTransactions.buyGroups.entries()).map(([idx, txs]) => ({
+        value: [dates[idx], closes[idx]],
+        txCount: txs.length,
+        hasOverlapSell: matchedTransactions.sellGroups.has(idx),
+      }));
+      series.push({
+        name: "Achats",
+        type: "scatter",
+        data: buyPinData,
+        symbol: "pin",
+        symbolSize: 30,
+        symbolOffset: [0, -2],
+        z: 10,
+        itemStyle: {
+          color: "#10B981",
+          borderColor: isDark ? "#0F172A" : "#FFFFFF",
+          borderWidth: 1.5,
+          shadowBlur: 6,
+          shadowColor: "rgba(16, 185, 129, 0.35)",
+        },
+        label: {
+          show: true,
+          color: "#FFFFFF",
+          fontSize: 10,
+          fontWeight: 700,
+          formatter: (params: unknown) => {
+            const p = params as { data?: { txCount?: number } };
+            const count = p.data?.txCount ?? 1;
+            return count > 1 ? `A${count}` : "A";
+          },
+        },
+      });
+    }
+
+    if (showTransactions && matchedTransactions.sellGroups.size > 0) {
+      const sellPinData = Array.from(matchedTransactions.sellGroups.entries()).map(([idx, txs]) => {
+        const hasOverlapBuy = matchedTransactions.buyGroups.has(idx);
+        return {
+          value: [dates[idx], closes[idx]],
+          txCount: txs.length,
+          symbolOffset: hasOverlapBuy ? [14, -2] : [0, -2],
+        };
+      });
+      series.push({
+        name: "Ventes",
+        type: "scatter",
+        data: sellPinData,
+        symbol: "pin",
+        symbolSize: 30,
+        z: 11,
+        itemStyle: {
+          color: "#F43F5E",
+          borderColor: isDark ? "#0F172A" : "#FFFFFF",
+          borderWidth: 1.5,
+          shadowBlur: 6,
+          shadowColor: "rgba(244, 63, 94, 0.35)",
+        },
+        label: {
+          show: true,
+          color: "#FFFFFF",
+          fontSize: 10,
+          fontWeight: 700,
+          formatter: (params: unknown) => {
+            const p = params as { data?: { txCount?: number } };
+            const count = p.data?.txCount ?? 1;
+            return count > 1 ? `V${count}` : "V";
+          },
+        },
+      });
+    }
+
     return {
       animationDuration: 300,
       tooltip: {
@@ -215,6 +375,100 @@ export function PriceChartCard({ ticker, initialPrices, fairValue }: PriceChartC
         backgroundColor: isDark ? "#0F172A" : "#FFFFFF",
         borderColor: isDark ? "#334155" : "#E2E8F0",
         textStyle: { color: isDark ? "#F8FAFC" : "#0F172A", fontSize: 12 },
+        formatter: (params: unknown) => {
+          const items = Array.isArray(params) ? params : [params];
+          if (items.length === 0) return "";
+          const first = items[0] as {
+            axisValueLabel?: string;
+            dataIndex?: number;
+          };
+          const headerDate = escapeHtml(String(first.axisValueLabel || ""));
+          const lines: string[] = [
+            `<div style="font-weight:700;margin-bottom:4px;">${headerDate}</div>`,
+          ];
+
+          for (const rawItem of items) {
+            const it = rawItem as {
+              seriesName?: string;
+              marker?: string;
+              value?: unknown;
+            };
+            if (it.seriesName === "Achats" || it.seriesName === "Ventes") continue;
+            const rawVal = Array.isArray(it.value) ? it.value[1] : it.value;
+            if (!isValidNumber(rawVal)) continue;
+            const formatted =
+              it.seriesName === "Volume"
+                ? Number(rawVal).toLocaleString("fr-FR")
+                : formatPrice(Number(rawVal), prices.currency);
+            lines.push(
+              `<div style="display:flex;justify-content:space-between;gap:14px;line-height:1.5;">` +
+                `<span>${it.marker || ""}${escapeHtml(String(it.seriesName || ""))}</span>` +
+                `<strong style="font-variant-numeric:tabular-nums;">${escapeHtml(formatted)}</strong>` +
+                `</div>`
+            );
+          }
+
+          const idx = typeof first.dataIndex === "number" ? first.dataIndex : -1;
+          const txsAtPoint = showTransactions ? matchedTransactions.byIndex.get(idx) : undefined;
+          if (txsAtPoint && txsAtPoint.length > 0) {
+            const dividerColor = isDark ? "#334155" : "#E2E8F0";
+            lines.push(
+              `<div style="margin-top:6px;padding-top:6px;border-top:1px solid ${dividerColor};">`
+            );
+            for (const tx of txsAtPoint) {
+              const isBuy = tx.type === "buy";
+              const accent = isBuy ? "#10B981" : "#F43F5E";
+              const label = isBuy
+                ? "Achat"
+                : tx.is_full_sale
+                ? "Vente totale"
+                : "Vente";
+              const execPrice = isValidNumber(tx.price_input)
+                ? formatPrice(tx.price_input, tx.currency)
+                : isValidNumber(tx.price_eur)
+                ? formatPrice(tx.price_eur, "EUR")
+                : null;
+              const qtyPart = isValidNumber(tx.quantity)
+                ? `${Number(tx.quantity).toLocaleString("fr-FR", { maximumFractionDigits: 4 })} titres`
+                : null;
+              const amtPart = isValidNumber(tx.amount_eur)
+                ? formatPrice(tx.amount_eur, "EUR")
+                : null;
+              const metaParts = [execPrice ? `@ ${execPrice}` : null, qtyPart, amtPart].filter(Boolean);
+
+              let pnlHtml = "";
+              if (!isBuy && isValidNumber(tx.realized_pnl_eur)) {
+                const pnlPos = tx.realized_pnl_eur >= 0;
+                const pnlColor = pnlPos ? "#10B981" : "#F43F5E";
+                const sign = pnlPos ? "+" : "";
+                const pctStr = isValidNumber(tx.realized_pnl_pct)
+                  ? ` (${formatPercent(tx.realized_pnl_pct, { signed: true })})`
+                  : "";
+                pnlHtml =
+                  `<div style="font-size:11px;font-weight:600;color:${pnlColor};margin-top:1px;">` +
+                  `PV réalisée : ${sign}${escapeHtml(formatPrice(tx.realized_pnl_eur, "EUR"))}${escapeHtml(pctStr)}` +
+                  `</div>`;
+              }
+
+              lines.push(
+                `<div style="margin-bottom:4px;">` +
+                  `<div style="display:flex;align-items:center;gap:6px;font-weight:700;color:${accent};">` +
+                  `<span style="display:inline-block;width:8px;height:8px;border-radius:9999px;background:${accent};"></span>` +
+                  `<span>${escapeHtml(label)} · ${escapeHtml(tx.envelope)}</span>` +
+                  `<span style="font-weight:500;font-size:11px;opacity:0.8;">(${escapeHtml(formatDateFR(tx.date))})</span>` +
+                  `</div>` +
+                  (metaParts.length > 0
+                    ? `<div style="font-size:11px;opacity:0.9;font-variant-numeric:tabular-nums;">${escapeHtml(metaParts.join(" · "))}</div>`
+                    : "") +
+                  pnlHtml +
+                  `</div>`
+              );
+            }
+            lines.push(`</div>`);
+          }
+
+          return lines.join("");
+        },
       },
       grid: { left: 14, right: 34, top: 28, bottom: 58, containLabel: true },
       xAxis: {
@@ -254,7 +508,18 @@ export function PriceChartCard({ ticker, initialPrices, fairValue }: PriceChartC
       ],
       series,
     };
-  }, [prices, isDark, showMM50, showMM200, showVolume, showFairValue, showSplits, adjustedFairValue]);
+  }, [
+    prices,
+    isDark,
+    showMM50,
+    showMM200,
+    showVolume,
+    showFairValue,
+    showSplits,
+    showTransactions,
+    adjustedFairValue,
+    matchedTransactions,
+  ]);
 
   const settingsPanel = (targetRef: React.RefObject<ECharts | null>) => (
     <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/40">
@@ -302,6 +567,48 @@ export function PriceChartCard({ ticker, initialPrices, fairValue }: PriceChartC
           <span>Splits d&apos;action</span>
           <input type="checkbox" checked={showSplits} onChange={(e) => setShowSplits(e.target.checked)} />
         </label>
+
+        {txStats.total > 0 && (
+          <div className="space-y-1.5 border-t border-slate-200/80 pt-2.5 dark:border-slate-800">
+            <label className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+              <span className="flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-0.5">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                  <span className="h-2 w-2 rounded-full bg-rose-500" />
+                </span>
+                <span>Mes ordres ({txStats.total})</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={showTransactions}
+                onChange={(e) => setShowTransactions(e.target.checked)}
+              />
+            </label>
+            {showTransactions && (
+              <div className="space-y-1 pl-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {txStats.buys > 0 && (
+                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      {txStats.buys} achat{txStats.buys > 1 ? "s" : ""} (A)
+                    </span>
+                  )}
+                  {txStats.sells > 0 && (
+                    <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                      {txStats.sells} vente{txStats.sells > 1 ? "s" : ""} (V)
+                    </span>
+                  )}
+                </div>
+                {matchedTransactions.visibleCount < txStats.total && (
+                  <p className="text-[10px] leading-snug text-slate-400 dark:text-slate-500">
+                    {matchedTransactions.visibleCount}/{txStats.total} sur cette période (essayez MAX)
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="pt-2">
           <p className="mb-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">Devise</p>

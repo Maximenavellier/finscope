@@ -485,3 +485,30 @@ class PortfolioRestoreResponse(BaseModel):
 
 class PortfolioCashUpdate(BaseModel):
     cash_eur: float = Field(0.0, ge=0.0)
+
+
+class TickerTransactionItem(BaseModel):
+    id: str
+    type: Literal["buy", "sell"]
+    date: str
+    envelope: str = "CTO"
+    quantity: Optional[float] = None
+    price_input: Optional[float] = None
+    currency: str = "EUR"
+    price_eur: Optional[float] = None
+    amount_eur: Optional[float] = None
+    realized_pnl_eur: Optional[float] = None
+    realized_pnl_pct: Optional[float] = None
+    is_full_sale: bool = False
+    notes: Optional[str] = None
+
+
+class TickerPortfolioActivityResponse(BaseModel):
+    ticker: str
+    in_portfolio: bool = False
+    envelopes: list[str] = Field(default_factory=list)
+    total_quantity: Optional[float] = None
+    avg_pru_eur: Optional[float] = None
+    total_cost_eur: float = 0.0
+    positions_count: int = 0
+    transactions: list[TickerTransactionItem] = Field(default_factory=list)

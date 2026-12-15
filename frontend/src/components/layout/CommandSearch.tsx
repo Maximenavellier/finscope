@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Loader2, Search, TrendingUp, X } from "lucide-react";
+import { AlertTriangle, Briefcase, Loader2, Search, TrendingUp, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { searchAssets } from "@/lib/api";
 import type { SearchAssetItem } from "@/lib/types";
@@ -208,6 +208,15 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
                             {item.asset_type === "ETF" && <Badge variant="secondary">ETF</Badge>}
                             {item.pea_eligible && <Badge variant="emerald">PEA</Badge>}
                             <Badge variant="outline">{item.region}</Badge>
+                            {item.in_portfolio && (
+                              <Badge
+                                variant="default"
+                                className="inline-flex items-center gap-1 border-indigo-200 bg-indigo-50/90 px-1.5 py-0 text-[10px] font-semibold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300"
+                              >
+                                <Briefcase className="h-2.5 w-2.5" />
+                                <span>Portefeuille</span>
+                              </Badge>
+                            )}
                           </div>
                           <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                             {item.name}

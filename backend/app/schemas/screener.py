@@ -33,6 +33,7 @@ class ScreenerItem(BaseModel):
     score_health: Optional[float] = None
     cycle_peak_warning: bool = False
     cycle_peak_reason: Optional[str] = None
+    in_portfolio: bool = False
     updated_at: Optional[str] = None
 
 

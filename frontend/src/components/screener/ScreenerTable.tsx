@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Briefcase } from "lucide-react";
 import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -122,6 +122,16 @@ export function ScreenerTable({ items, sortBy, sortDir, onSort }: ScreenerTableP
                         {item.pea_eligible && <Badge variant="emerald">PEA</Badge>}
                         {item.asset_type === "ETF" && <Badge variant="secondary">ETF</Badge>}
                         <Badge variant="outline">{item.region}</Badge>
+                        {item.in_portfolio && (
+                          <Badge
+                            variant="default"
+                            className="inline-flex items-center gap-1 border-indigo-200 bg-indigo-50/90 px-1.5 py-0 text-[10px] font-semibold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300"
+                            title="Dans votre portefeuille"
+                          >
+                            <Briefcase className="h-2.5 w-2.5" />
+                            <span>Portefeuille</span>
+                          </Badge>
+                        )}
                         {item.cycle_peak_warning && (
                           <Badge
                             variant="amber"
@@ -224,6 +234,16 @@ export function ScreenerTable({ items, sortBy, sortDir, onSort }: ScreenerTableP
                           {item.pea_eligible && <Badge variant="emerald">PEA</Badge>}
                           {item.asset_type === "ETF" && <Badge variant="secondary">ETF</Badge>}
                           <Badge variant="outline">{item.region}</Badge>
+                          {item.in_portfolio && (
+                            <Badge
+                              variant="default"
+                              className="inline-flex items-center gap-1 border-indigo-200 bg-indigo-50/90 px-1.5 py-0 text-[10px] font-semibold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300"
+                              title="Dans votre portefeuille"
+                            >
+                              <Briefcase className="h-2.5 w-2.5" />
+                              <span>Portefeuille</span>
+                            </Badge>
+                          )}
                         </div>
                         <span className="max-w-[210px] truncate text-[11px] text-slate-500 dark:text-slate-400">
                           {item.name}

@@ -7,7 +7,7 @@ from typing import Any, Optional
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.db.models import Asset
+from app.db.models import Asset, PortfolioPosition
 from app.schemas.screener import SeedJobStartRequest
 from app.services.market_data import market_data_service, seed_assets_metadata
 from app.services.scoring_engine import (
@@ -183,6 +183,10 @@ def query_screener(
         .all()
     )
 
+    portfolio_tickers = {
+        row[0] for row in db.query(PortfolioPosition.ticker).distinct().all()
+    }
+
     items = [
         {
             "ticker": r.ticker,
@@ -215,6 +219,7 @@ def query_screener(
             "score_health": r.score_health,
             "cycle_peak_warning": bool(getattr(r, "cycle_peak_warning", False)),
             "cycle_peak_reason": getattr(r, "cycle_peak_reason", None),
+            "in_portfolio": r.ticker in portfolio_tickers,
             "updated_at": r.updated_at.isoformat() if r.updated_at else None,
         }
         for r in rows

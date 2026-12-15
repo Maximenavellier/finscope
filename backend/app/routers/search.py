@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
+from app.db.models import PortfolioPosition
 from app.schemas.market import FxRateResponse, SearchResponse
 from app.services.market_data import market_data_service
 
@@ -37,4 +38,8 @@ def search_assets(
     db: Session = Depends(get_db),
 ):
     results = market_data_service.search_assets(db, q, limit=limit)
-    return {"query": q, "results": results}
+    portfolio_tickers = {
+        row[0] for row in db.query(PortfolioPosition.ticker).distinct().all()
+    }
+    enriched = [{**item, "in_portfolio": item.get("ticker") in portfolio_tickers} for item in results]
+    return {"query": q, "results": enriched}

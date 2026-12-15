@@ -2629,5 +2629,210 @@ class PortfolioService:
             "settings_count": settings_count,
         }
 
+    def get_ticker_activity(self, db: Session, ticker: str) -> dict[str, Any]:
+        sym = normalize_ticker(ticker)
+        positions = (
+            db.query(PortfolioPosition)
+            .filter(PortfolioPosition.ticker == sym)
+            .order_by(PortfolioPosition.purchase_date.asc(), PortfolioPosition.id.asc())
+            .all()
+        )
+        lots = (
+            db.query(PortfolioLot)
+            .filter(PortfolioLot.ticker == sym)
+            .order_by(PortfolioLot.tx_date.asc(), PortfolioLot.id.asc())
+            .all()
+        )
+        sales = (
+            db.query(PortfolioSale)
+            .filter(PortfolioSale.ticker == sym)
+            .order_by(PortfolioSale.sale_date.asc(), PortfolioSale.id.asc())
+            .all()
+        )
+
+        if not positions and not lots and not sales:
+            return {
+                "ticker": sym,
+                "in_portfolio": False,
+                "envelopes": [],
+                "total_quantity": None,
+                "avg_pru_eur": None,
+                "total_cost_eur": 0.0,
+                "positions_count": 0,
+                "transactions": [],
+            }
+
+        fx = market_data_service.get_eurusd_rate(db, refresh=False)
+        eurusd = safe_float(fx.get("rate")) or 1.08
+
+        lots_by_pos: dict[int, list[PortfolioLot]] = defaultdict(list)
+        for lot in lots:
+            lots_by_pos[lot.position_id].append(lot)
+
+        envelopes: list[str] = []
+        total_qty = 0.0
+        has_qty = False
+        total_cost_eur = 0.0
+        transactions: list[dict[str, Any]] = []
+
+        for pos in positions:
+            if pos.envelope and pos.envelope not in envelopes:
+                envelopes.append(pos.envelope)
+
+            pos_cur = (pos.currency or "EUR").strip().upper()
+            eff_qty: Optional[float] = None
+            if pos.quantity is not None and pos.quantity > 0:
+                eff_qty = float(pos.quantity)
+            elif pos.invested_amount is not None and pos.pru is not None and pos.pru > 0:
+                eff_qty = float(pos.invested_amount) / float(pos.pru)
+
+            pru_eur = _to_eur(pos.pru, pos_cur, eurusd, db=db) if pos.pru is not None else None
+            if eff_qty is not None and pru_eur is not None:
+                cost_no_fees_eur = eff_qty * pru_eur
+            elif pos.invested_amount is not None:
+                cost_no_fees_eur = _to_eur(pos.invested_amount, pos_cur, eurusd, db=db) or 0.0
+            else:
+                cost_no_fees_eur = 0.0
+
+            if eff_qty is not None:
+                total_qty += eff_qty
+                has_qty = True
+            total_cost_eur += cost_no_fees_eur + float(pos.fees_eur or 0.0)
+
+            pos_lots = lots_by_pos.get(pos.id) or []
+            raw_pdate = (pos.purchase_date or "").strip()[:10]
+
+            if pos_lots:
+                lots_qty_sum = sum(float(l.quantity_added) for l in pos_lots if l.quantity_added > 0)
+                lots_cost_sum = sum(float(l.amount_eur or 0.0) for l in pos_lots if l.quantity_added > 0)
+                if raw_pdate:
+                    init_qty = max(0.0, eff_qty - lots_qty_sum) if eff_qty is not None else None
+                    init_cost_eur = max(0.0, cost_no_fees_eur - lots_cost_sum)
+                    if init_qty is not None and init_qty > 1e-6:
+                        init_price_eur = (
+                            init_cost_eur / init_qty if init_cost_eur > 0 else (pru_eur or None)
+                        )
+                        init_price_in = (
+                            _convert_currency(init_price_eur, "EUR", pos_cur, eurusd)
+                            if init_price_eur is not None
+                            else None
+                        )
+                        transactions.append(
+                            {
+                                "id": f"pos-{pos.id}",
+                                "type": "buy",
+                                "date": raw_pdate,
+                                "envelope": pos.envelope,
+                                "quantity": round(init_qty, 6),
+                                "price_input": round(init_price_in, 4) if init_price_in is not None else None,
+                                "currency": pos_cur,
+                                "price_eur": round(init_price_eur, 4) if init_price_eur is not None else None,
+                                "amount_eur": round(init_cost_eur, 2) if init_cost_eur > 0 else None,
+                                "realized_pnl_eur": None,
+                                "realized_pnl_pct": None,
+                                "is_full_sale": False,
+                                "notes": pos.notes,
+                            }
+                        )
+                    elif init_qty is None and init_cost_eur > 0:
+                        transactions.append(
+                            {
+                                "id": f"pos-{pos.id}",
+                                "type": "buy",
+                                "date": raw_pdate,
+                                "envelope": pos.envelope,
+                                "quantity": None,
+                                "price_input": None,
+                                "currency": pos_cur,
+                                "price_eur": None,
+                                "amount_eur": round(init_cost_eur, 2),
+                                "realized_pnl_eur": None,
+                                "realized_pnl_pct": None,
+                                "is_full_sale": False,
+                                "notes": pos.notes,
+                            }
+                        )
+                for lot in pos_lots:
+                    lot_date = (lot.tx_date or "").strip()[:10] or raw_pdate
+                    if not lot_date:
+                        continue
+                    transactions.append(
+                        {
+                            "id": f"lot-{lot.id}",
+                            "type": "buy",
+                            "date": lot_date,
+                            "envelope": pos.envelope,
+                            "quantity": round(float(lot.quantity_added), 6),
+                            "price_input": round(float(lot.price_input), 4),
+                            "currency": (lot.currency or "EUR").strip().upper(),
+                            "price_eur": round(float(lot.price_eur), 4),
+                            "amount_eur": round(float(lot.amount_eur), 2),
+                            "realized_pnl_eur": None,
+                            "realized_pnl_pct": None,
+                            "is_full_sale": False,
+                            "notes": lot.notes,
+                        }
+                    )
+            elif raw_pdate:
+                transactions.append(
+                    {
+                        "id": f"pos-{pos.id}",
+                        "type": "buy",
+                        "date": raw_pdate,
+                        "envelope": pos.envelope,
+                        "quantity": round(eff_qty, 6) if eff_qty is not None else None,
+                        "price_input": round(float(pos.pru), 4) if pos.pru is not None else None,
+                        "currency": pos_cur,
+                        "price_eur": round(pru_eur, 4) if pru_eur is not None else None,
+                        "amount_eur": round(cost_no_fees_eur, 2) if cost_no_fees_eur > 0 else None,
+                        "realized_pnl_eur": None,
+                        "realized_pnl_pct": None,
+                        "is_full_sale": False,
+                        "notes": pos.notes,
+                    }
+                )
+
+        for sale in sales:
+            sale_date = (sale.sale_date or "").strip()[:10]
+            if not sale_date:
+                continue
+            transactions.append(
+                {
+                    "id": f"sale-{sale.id}",
+                    "type": "sell",
+                    "date": sale_date,
+                    "envelope": sale.envelope,
+                    "quantity": round(float(sale.quantity_sold), 6),
+                    "price_input": round(float(sale.sell_price_input), 4),
+                    "currency": (sale.sell_currency or "EUR").strip().upper(),
+                    "price_eur": round(float(sale.sell_price_eur), 4),
+                    "amount_eur": round(float(sale.proceeds_eur), 2),
+                    "realized_pnl_eur": round(float(sale.realized_pnl_eur), 2),
+                    "realized_pnl_pct": (
+                        round(float(sale.realized_pnl_pct), 2)
+                        if sale.realized_pnl_pct is not None
+                        else None
+                    ),
+                    "is_full_sale": bool(sale.is_full_sale),
+                    "notes": sale.notes,
+                }
+            )
+
+        transactions.sort(key=lambda t: (t["date"], 0 if t["type"] == "buy" else 1, t["id"]))
+        avg_pru_eur = round(total_cost_eur / total_qty, 4) if (has_qty and total_qty > 0 and total_cost_eur > 0) else None
+
+        return sanitize_for_json(
+            {
+                "ticker": sym,
+                "in_portfolio": len(positions) > 0,
+                "envelopes": envelopes,
+                "total_quantity": round(total_qty, 6) if has_qty else None,
+                "avg_pru_eur": avg_pru_eur,
+                "total_cost_eur": round(total_cost_eur, 2),
+                "positions_count": len(positions),
+                "transactions": transactions,
+            }
+        )
+
 
 portfolio_service = PortfolioService()

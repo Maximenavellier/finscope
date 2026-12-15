@@ -23,6 +23,7 @@ from app.schemas.portfolio import (
     ProjectionDefaultsResponse,
     ProjectionRequest,
     ProjectionResponse,
+    TickerPortfolioActivityResponse,
 )
 from app.services.decision_engine import simulate_wealth_projection
 from app.services.portfolio_service import portfolio_service
@@ -37,6 +38,14 @@ def get_portfolio_dashboard(
     db: Session = Depends(get_db),
 ):
     return portfolio_service.get_portfolio_dashboard(db, refresh=(refresh or force))
+
+
+@router.get("/ticker/{ticker}/activity", response_model=TickerPortfolioActivityResponse)
+def get_ticker_portfolio_activity(
+    ticker: str,
+    db: Session = Depends(get_db),
+):
+    return portfolio_service.get_ticker_activity(db, ticker)
 
 
 @router.put("/cash", response_model=PortfolioCashUpdate)
