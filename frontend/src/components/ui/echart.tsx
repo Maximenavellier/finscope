@@ -1,9 +1,41 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import * as echarts from "echarts";
 import type { ECharts, EChartsOption } from "echarts";
 import { cn } from "@/lib/utils";
+
+let echartsCorePromise: Promise<typeof import("echarts/core")> | null = null;
+
+function loadEChartsCore() {
+  if (!echartsCorePromise) {
+    echartsCorePromise = Promise.all([
+      import("echarts/core"),
+      import("echarts/charts"),
+      import("echarts/components"),
+      import("echarts/renderers"),
+    ]).then(([core, charts, components, renderers]) => {
+      core.use([
+        charts.LineChart,
+        charts.BarChart,
+        charts.PieChart,
+        charts.RadarChart,
+        charts.ScatterChart,
+        components.GridComponent,
+        components.TooltipComponent,
+        components.LegendComponent,
+        components.DataZoomComponent,
+        components.MarkLineComponent,
+        components.MarkPointComponent,
+        components.RadarComponent,
+        components.AxisPointerComponent,
+        components.TitleComponent,
+        renderers.CanvasRenderer,
+      ]);
+      return core;
+    });
+  }
+  return echartsCorePromise;
+}
 
 interface EChartProps {
   option: EChartsOption;
@@ -22,28 +54,63 @@ export function EChart({
 }: EChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<ECharts | null>(null);
+  const optionRef = useRef(option);
   const onInstanceReadyRef = useRef(onInstanceReady);
-  onInstanceReadyRef.current = onInstanceReady;
+  const onEventsRef = useRef(onEvents);
+
+  useEffect(() => {
+    optionRef.current = option;
+  }, [option]);
+
+  useEffect(() => {
+    onInstanceReadyRef.current = onInstanceReady;
+  }, [onInstanceReady]);
+
+  useEffect(() => {
+    onEventsRef.current = onEvents;
+  }, [onEvents]);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
-    const chart = echarts.init(el);
-    instanceRef.current = chart;
-    onInstanceReadyRef.current?.(chart);
+    let cancelled = false;
+    let observer: ResizeObserver | null = null;
+    let boundEvents: [string, (params: unknown) => void][] = [];
 
-    const observer = new ResizeObserver(() => {
-      if (instanceRef.current && !instanceRef.current.isDisposed()) {
-        instanceRef.current.resize();
+    loadEChartsCore().then((core) => {
+      if (cancelled || !containerRef.current) return;
+      const chart = core.init(el) as unknown as ECharts;
+      instanceRef.current = chart;
+      onInstanceReadyRef.current?.(chart);
+      chart.setOption(optionRef.current, { notMerge: true, lazyUpdate: true });
+
+      if (onEventsRef.current) {
+        boundEvents = Object.entries(onEventsRef.current);
+        for (const [evt, handler] of boundEvents) {
+          chart.on(evt, handler as never);
+        }
       }
+
+      observer = new ResizeObserver(() => {
+        if (instanceRef.current && !instanceRef.current.isDisposed()) {
+          instanceRef.current.resize();
+        }
+      });
+      observer.observe(el);
     });
-    observer.observe(el);
 
     return () => {
-      observer.disconnect();
+      cancelled = true;
+      observer?.disconnect();
+      const chart = instanceRef.current;
       onInstanceReadyRef.current?.(null);
-      chart.dispose();
+      if (chart && !chart.isDisposed()) {
+        for (const [evt, handler] of boundEvents) {
+          chart.off(evt, handler as never);
+        }
+        chart.dispose();
+      }
       instanceRef.current = null;
     };
   }, []);

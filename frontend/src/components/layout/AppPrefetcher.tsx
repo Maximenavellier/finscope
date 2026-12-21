@@ -2,15 +2,11 @@
 
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
 import {
   getOpportunityRadar,
   getPortfolio,
-  getPortfolioPerformance,
-  getProjectionDefaults,
   getScreener,
   getWatchlist,
-  prefetchStockOverview,
 } from "@/lib/api";
 
 const PREFETCH_ROUTES = ["/", "/portfolio", "/projections", "/compare", "/screener"] as const;
@@ -19,13 +15,12 @@ const PORTFOLIO_SNAPSHOT_KEY = "finscope_portfolio_snapshot_v1";
 const SCREENER_SNAPSHOT_KEY = "finscope_screener_snapshot_v1";
 
 /**
- * Silent hybrid prefetcher: warms Next.js route bundles and core API caches in parallel
- * on app launch, then pre-warms Portfolio & Watchlist stock overviews in small batches
- * (2 at a time) so Render 512MB RAM and free API quotas stay safe.
+ * Lightweight prefetcher: warms Next.js route chunks immediately and gently warms core
+ * API snapshots sequentially after the active page settles, preventing concurrent bursts
+ * on 512MB Render free-tier instances.
  */
 export function AppPrefetcher() {
   const router = useRouter();
-  const { displayCurrency } = useDisplayCurrency();
   const startedRef = useRef(false);
 
   useEffect(() => {
@@ -37,7 +32,7 @@ export function AppPrefetcher() {
     const timer = setTimeout(async () => {
       if (cancelled) return;
 
-      // Prefetch Next.js route chunks
+      // Prefetch Next.js route chunks (zero backend load)
       for (const route of PREFETCH_ROUTES) {
         try {
           router.prefetch(route);
@@ -46,82 +41,59 @@ export function AppPrefetcher() {
         }
       }
 
-      // Wave 1a: warm portfolio first so shared tickers populate backend cache before radar/watchlist
-      const [portRes] = await Promise.allSettled([getPortfolio(false)]);
-      if (cancelled) return;
-
-      // Wave 1b: remaining core pages (now benefiting from warm ticker cache)
-      const [radarRes, wlRes, scrRes] = await Promise.allSettled([
-        getOpportunityRadar(false),
-        getWatchlist(false),
-        getScreener({ sort_by: "score_global", sort_dir: "desc", page: 1, page_size: 50 }),
-      ]);
+      // Gently warm core snapshots one at a time so Render 512MB RAM / 0.1 vCPU never spikes
+      try {
+        const portRes = await getPortfolio(false);
+        if (cancelled) return;
+        if (portRes) {
+          window.localStorage.setItem(PORTFOLIO_SNAPSHOT_KEY, JSON.stringify(portRes));
+        }
+      } catch {
+        // ignore background warmup failure
+      }
 
       if (cancelled) return;
 
       try {
-        if (radarRes.status === "fulfilled" && radarRes.value) {
-          window.localStorage.setItem(RADAR_SNAPSHOT_KEY, JSON.stringify(radarRes.value));
-        }
-        if (portRes.status === "fulfilled" && portRes.value) {
-          window.localStorage.setItem(PORTFOLIO_SNAPSHOT_KEY, JSON.stringify(portRes.value));
-        }
-        if (scrRes.status === "fulfilled" && scrRes.value) {
-          window.localStorage.setItem(SCREENER_SNAPSHOT_KEY, JSON.stringify(scrRes.value));
+        const radarRes = await getOpportunityRadar(false);
+        if (cancelled) return;
+        if (radarRes) {
+          window.localStorage.setItem(RADAR_SNAPSHOT_KEY, JSON.stringify(radarRes));
         }
       } catch {
-        // ignore storage quota errors
+        // ignore background warmup failure
       }
-
-      // Wave 2: secondary charts (1Y + MAX) & defaults in parallel
-      const hasPositions =
-        portRes.status === "fulfilled" && (portRes.value?.positions?.length ?? 0) > 0;
-      await Promise.allSettled([
-        hasPositions
-          ? getPortfolioPerformance("1Y", "^GSPC", displayCurrency, "real", false)
-          : Promise.resolve(null),
-        hasPositions
-          ? getPortfolioPerformance("MAX", "^GSPC", displayCurrency, "real", false)
-          : Promise.resolve(null),
-        getProjectionDefaults(false),
-      ]);
 
       if (cancelled) return;
 
-      // Wave 3: warm stock overviews for held/watched tickers (2 concurrent max, capped at 10)
-      const tickers = new Set<string>();
-      if (portRes.status === "fulfilled") {
-        for (const p of portRes.value.positions || []) {
-          tickers.add(p.ticker);
+      try {
+        await getWatchlist(false);
+      } catch {
+        // ignore
+      }
+
+      if (cancelled) return;
+
+      try {
+        const scrRes = await getScreener({
+          sort_by: "score_global",
+          sort_dir: "desc",
+          page: 1,
+          page_size: 50,
+        });
+        if (!cancelled && scrRes) {
+          window.localStorage.setItem(SCREENER_SNAPSHOT_KEY, JSON.stringify(scrRes));
         }
+      } catch {
+        // ignore
       }
-      if (wlRes.status === "fulfilled") {
-        for (const w of wlRes.value.items || []) {
-          tickers.add(w.ticker);
-        }
-      }
-      const list = Array.from(tickers).slice(0, 10);
-      for (let i = 0; i < list.length; i += 2) {
-        if (cancelled) return;
-        const batch = list.slice(i, i + 2);
-        await Promise.allSettled(
-          batch.map((sym) => {
-            try {
-              router.prefetch(`/stock/${encodeURIComponent(sym)}`);
-            } catch {
-              // ignore
-            }
-            return prefetchStockOverview(sym);
-          })
-        );
-      }
-    }, 1200);
+    }, 2500);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [router, displayCurrency]);
+  }, [router]);
 
   return null;
 }
