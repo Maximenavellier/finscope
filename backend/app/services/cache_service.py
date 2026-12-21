@@ -32,10 +32,38 @@ class CacheEntry:
     age_seconds: int
 
 
-class CacheService:
-    """Two-tier cache: bounded L1 in-memory LRU + DB-backed multi-TTL JSON L2."""
+def _estimate_payload_bytes(payload: Any) -> int:
+    """Fast bounded heuristic estimate of in-memory RAM footprint for an L1 cache payload."""
+    if payload is None:
+        return 64
+    if isinstance(payload, dict):
+        pts = payload.get("points")
+        if isinstance(pts, list):
+            return 1024 + len(pts) * 320
+        size = 240 + len(payload) * 96
+        for idx, v in enumerate(payload.values()):
+            if idx >= 16:
+                break
+            if isinstance(v, list):
+                size += len(v) * 180
+            elif isinstance(v, dict):
+                size += len(v) * 96
+            elif isinstance(v, str):
+                size += len(v)
+        return size
+    if isinstance(payload, list):
+        return 128 + len(payload) * 180
+    if isinstance(payload, str):
+        return 64 + len(payload)
+    return 128
 
-    MAX_L1_ENTRIES = 512
+
+class CacheService:
+    """Two-tier cache: memory-bounded L1 in-memory LRU + DB-backed multi-TTL JSON L2."""
+
+    MAX_L1_ENTRIES = 128
+    MAX_L1_BYTES = 12 * 1024 * 1024
+    MAX_L1_ENTRY_BYTES = 2 * 1024 * 1024
     QUOTE_CATEGORIES = {"quote", "fx"}
     LONG_LIVED_CATEGORIES = {"fundamentals", "segments", "surprises"}
     FUNDAMENTAL_CATEGORIES = {
@@ -50,7 +78,8 @@ class CacheService:
 
     def __init__(self) -> None:
         self._l1_lock = threading.RLock()
-        self._l1: OrderedDict[tuple[int, str], tuple[Any, datetime, datetime]] = OrderedDict()
+        self._l1: OrderedDict[tuple[int, str], tuple[Any, datetime, datetime, int]] = OrderedDict()
+        self._l1_bytes = 0
         _active_cache_services.add(self)
 
     @staticmethod
@@ -63,15 +92,27 @@ class CacheService:
 
     def _put_l1(self, bind_id: int, key: str, payload: Any, updated_at: datetime, expires_at: datetime) -> None:
         comp_key = (bind_id, key)
+        est_bytes = _estimate_payload_bytes(payload)
         with self._l1_lock:
-            self._l1[comp_key] = (payload, updated_at, expires_at)
+            prev = self._l1.pop(comp_key, None)
+            if prev is not None:
+                self._l1_bytes = max(0, self._l1_bytes - prev[3])
+            if est_bytes > self.MAX_L1_ENTRY_BYTES:
+                return
+            self._l1[comp_key] = (payload, updated_at, expires_at, est_bytes)
+            self._l1_bytes += est_bytes
             self._l1.move_to_end(comp_key)
-            while len(self._l1) > self.MAX_L1_ENTRIES:
-                self._l1.popitem(last=False)
+            while len(self._l1) > self.MAX_L1_ENTRIES or (
+                self._l1_bytes > self.MAX_L1_BYTES and len(self._l1) > 1
+            ):
+                _, evicted = self._l1.popitem(last=False)
+                self._l1_bytes = max(0, self._l1_bytes - evicted[3])
 
     def _evict_l1_key(self, bind_id: int, key: str) -> None:
         with self._l1_lock:
-            self._l1.pop((bind_id, key), None)
+            prev = self._l1.pop((bind_id, key), None)
+            if prev is not None:
+                self._l1_bytes = max(0, self._l1_bytes - prev[3])
 
     def clear_memory(self, db: Optional[Session] = None, prefix: Optional[str] = None) -> int:
         bind_id = self._bind_id(db) if db is not None else None
@@ -85,7 +126,9 @@ class CacheService:
                 and (cleaned_prefix is None or k[1].startswith(cleaned_prefix))
             ]
             for k in keys_to_drop:
-                self._l1.pop(k, None)
+                prev = self._l1.pop(k, None)
+                if prev is not None:
+                    self._l1_bytes = max(0, self._l1_bytes - prev[3])
                 removed += 1
         return removed
 
@@ -108,7 +151,7 @@ class CacheService:
                 self._l1.move_to_end(comp_key)
 
         if l1_hit is not None:
-            payload, updated_at, expires_at = l1_hit
+            payload, updated_at, expires_at, _ = l1_hit
             is_stale = now >= expires_at
             if is_stale and not allow_stale:
                 return None

@@ -23,34 +23,40 @@ def ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
 
 def safe_float(val: Any, default: Optional[float] = None) -> Optional[float]:
     """Convert value to a finite Python float, returning default for NaN/Inf/NA/invalid."""
-    if val is None or isinstance(val, bool):
+    t = type(val)
+    if t is float:
+        return val if math.isfinite(val) else default
+    if t is int:
+        return float(val)
+    if val is None or t is bool:
         return default
-    if isinstance(val, (np.bool_,)):
+    if isinstance(val, (np.bool_, bool)):
         return default
+    if isinstance(val, (np.floating, np.integer)):
+        f = float(val.item())
+        return f if math.isfinite(f) else default
+    if isinstance(val, Decimal):
+        f = float(val)
+        return f if math.isfinite(f) else default
+    if t is str:
+        cleaned = val.strip().replace(",", "")
+        if not cleaned or cleaned.lower() in {"nan", "inf", "-inf", "+inf", "infinity", "-infinity", "none", "null", "n/a", "na", "-"}:
+            return default
+        try:
+            f = float(cleaned)
+        except (TypeError, ValueError, OverflowError):
+            return default
+        return f if math.isfinite(f) else default
     try:
         if pd.isna(val):
             return default
     except (TypeError, ValueError):
         pass
-
-    if isinstance(val, (np.floating, np.integer)):
-        val = val.item()
-    elif isinstance(val, Decimal):
-        val = float(val)
-    elif isinstance(val, str):
-        cleaned = val.strip().replace(",", "")
-        if not cleaned or cleaned.lower() in {"nan", "inf", "-inf", "+inf", "infinity", "-infinity", "none", "null", "n/a", "na", "-"}:
-            return default
-        val = cleaned
-
     try:
         f = float(val)
     except (TypeError, ValueError, OverflowError):
         return default
-
-    if not math.isfinite(f):
-        return default
-    return f
+    return f if math.isfinite(f) else default
 
 
 def safe_int(val: Any, default: Optional[int] = None) -> Optional[int]:
@@ -66,20 +72,23 @@ def safe_int(val: Any, default: Optional[int] = None) -> Optional[int]:
 
 def sanitize_for_json(obj: Any) -> Any:
     """Recursively sanitize nested structures for strict JSON (no NaN/Inf, native Python types)."""
-    if obj is None or obj is pd.NaT or obj is pd.NA:
-        return None
-    if isinstance(obj, bool):
+    t = type(obj)
+    if obj is None or t is str or t is int or t is bool:
         return obj
+    if t is float:
+        return obj if math.isfinite(obj) else None
+    if t is dict:
+        return {str(k): sanitize_for_json(v) for k, v in obj.items()}
+    if t is list:
+        return [sanitize_for_json(item) for item in obj]
+    if obj is pd.NaT or obj is pd.NA:
+        return None
     if isinstance(obj, np.bool_):
         return bool(obj)
     if isinstance(obj, np.integer):
         return int(obj)
-    if isinstance(obj, (np.floating, float, Decimal)):
+    if isinstance(obj, (np.floating, Decimal)):
         return safe_float(obj, default=None)
-    if isinstance(obj, int):
-        return obj
-    if isinstance(obj, str):
-        return obj
     if isinstance(obj, pd.Timestamp):
         if pd.isna(obj):
             return None

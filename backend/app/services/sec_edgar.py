@@ -1,4 +1,7 @@
+import gc
+import json
 import logging
+import threading
 from datetime import datetime
 from typing import Any, Optional
 
@@ -13,6 +16,7 @@ logger = logging.getLogger(__name__)
 SEC_HEADERS = {"User-Agent": "FinScopePersonalApp/1.0 (contact@finscope.local)"}
 SEC_CIK_CACHE_KEY = "sec:cik_map"
 _mem_cik_map: Optional[dict[str, str]] = None
+_sec_fetch_lock = threading.Lock()
 
 TAG_PRIORITIES: dict[str, list[str]] = {
     "revenue": [
@@ -522,6 +526,84 @@ def extract_financials_from_companyfacts(
     return {"annual": annual, "quarterly": quarterly}
 
 
+_ALL_US_GAAP_TAGS: tuple[str, ...] = tuple(
+    dict.fromkeys(tag for tags in TAG_PRIORITIES.values() for tag in tags)
+)
+_DEI_TAGS: tuple[str, ...] = tuple(TAG_PRIORITIES.get("shares_instant", []))
+
+
+def _find_json_key_object_start(text: str, key: str, start: int = 0, end: Optional[int] = None) -> int:
+    """Locate the opening '{' for a JSON object property named `key` inside text[start:end]."""
+    needle = f'"{key}"'
+    limit = len(text) if end is None else end
+    pos = start
+    while pos < limit:
+        idx = text.find(needle, pos, limit)
+        if idx == -1:
+            return -1
+        if idx > 0 and text[idx - 1] == "\\":
+            pos = idx + len(needle)
+            continue
+        cursor = idx + len(needle)
+        while cursor < limit and text[cursor].isspace():
+            cursor += 1
+        if cursor < limit and text[cursor] == ":":
+            cursor += 1
+            while cursor < limit and text[cursor].isspace():
+                cursor += 1
+            if cursor < limit and text[cursor] == "{":
+                return cursor
+        pos = idx + len(needle)
+    return -1
+
+
+def parse_targeted_companyfacts_json(raw_text: str) -> dict[str, Any]:
+    """Decode only the ~35 XBRL tags used by FinScope instead of materializing all 800+ SEC tags in RAM."""
+    if not raw_text:
+        return {}
+    if len(raw_text) < 512_000:
+        return json.loads(raw_text)
+
+    facts_start = _find_json_key_object_start(raw_text, "facts", 0)
+    if facts_start == -1:
+        return json.loads(raw_text)
+
+    us_gaap_start = _find_json_key_object_start(raw_text, "us-gaap", facts_start)
+    dei_start = _find_json_key_object_start(raw_text, "dei", facts_start)
+    if us_gaap_start == -1 and dei_start == -1:
+        return json.loads(raw_text)
+
+    decoder = json.JSONDecoder()
+
+    def _extract_scope(tags: tuple[str, ...], scope_start: int, scope_end: Optional[int]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        if scope_start == -1:
+            return out
+        for tag in tags:
+            search_pos = scope_start
+            while True:
+                brace_pos = _find_json_key_object_start(raw_text, tag, search_pos, scope_end)
+                if brace_pos == -1:
+                    break
+                try:
+                    obj, next_pos = decoder.raw_decode(raw_text, brace_pos)
+                except ValueError:
+                    search_pos = brace_pos + 1
+                    continue
+                if isinstance(obj, dict) and isinstance(obj.get("units"), dict):
+                    out[tag] = obj
+                    break
+                search_pos = max(brace_pos + 1, next_pos)
+        return out
+
+    dei_end = us_gaap_start if (dei_start != -1 and us_gaap_start != -1 and dei_start < us_gaap_start) else None
+    us_gaap_end = dei_start if (dei_start != -1 and us_gaap_start != -1 and us_gaap_start < dei_start) else None
+
+    us_gaap_dict = _extract_scope(_ALL_US_GAAP_TAGS, us_gaap_start, us_gaap_end)
+    dei_dict = _extract_scope(_DEI_TAGS, dei_start, dei_end)
+    return {"facts": {"us-gaap": us_gaap_dict, "dei": dei_dict}}
+
+
 def fetch_sec_financials(
     db: Session,
     ticker: str,
@@ -537,18 +619,28 @@ def fetch_sec_financials(
     if not cik:
         return None
 
-    try:
-        with httpx.Client(timeout=12.0, headers=SEC_HEADERS) as client:
-            resp = client.get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json")
-            if resp.status_code != 200:
-                logger.debug("SEC companyfacts %s returned %s", sym, resp.status_code)
-                return None
-            payload = resp.json()
-        return extract_financials_from_companyfacts(
-            payload,
-            splits=splits,
-            fallback_shares=fallback_shares,
-        )
-    except Exception as exc:
-        logger.warning("SEC EDGAR fetch failed for %s: %s", sym, exc)
-        return None
+    # Serialize giant SEC EDGAR companyfacts downloads & parsing to cap peak RAM on 512MB instances
+    with _sec_fetch_lock:
+        raw_text: Optional[str] = None
+        payload: Optional[dict[str, Any]] = None
+        try:
+            with httpx.Client(timeout=12.0, headers=SEC_HEADERS) as client:
+                resp = client.get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json")
+                if resp.status_code != 200:
+                    logger.debug("SEC companyfacts %s returned %s", sym, resp.status_code)
+                    return None
+                raw_text = resp.text
+            payload = parse_targeted_companyfacts_json(raw_text)
+            raw_text = None
+            return extract_financials_from_companyfacts(
+                payload,
+                splits=splits,
+                fallback_shares=fallback_shares,
+            )
+        except Exception as exc:
+            logger.warning("SEC EDGAR fetch failed for %s: %s", sym, exc)
+            return None
+        finally:
+            raw_text = None
+            payload = None
+            gc.collect()

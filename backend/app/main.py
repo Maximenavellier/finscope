@@ -1,6 +1,8 @@
+import gc
 import logging
 import os
 import threading
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
@@ -15,22 +17,20 @@ from app.db.database import SessionLocal, get_db, init_db
 from app.routers import portfolio, screener, search, stocks, system, watchlist
 from app.schemas.market import HealthResponse
 from app.services.market_data import market_data_service, seed_assets_metadata
-from app.services.portfolio_service import portfolio_service
 from app.services.screener_service import query_screener
 
 logger = logging.getLogger(__name__)
 
 
 def _warmup_startup_caches() -> None:
-    """Non-blocking startup warmup for Portfolio, Watchlist, Radar, and default Screener."""
+    """Lightweight delayed startup warmup (FX + DB screener) to avoid boot RAM/CPU spikes on 512MB Render."""
     try:
+        time.sleep(3.0)
         with SessionLocal() as db:
             market_data_service.get_eurusd_rate(db, refresh=False)
-            portfolio_service.get_portfolio_dashboard(db, refresh=False)
-            portfolio_service.get_watchlist(db, refresh=False)
-            portfolio_service.get_opportunity_radar(db, refresh=False)
             query_screener(db, page=1, page_size=50)
-        logger.info("FinScope startup cache warmup complete.")
+        gc.collect()
+        logger.info("FinScope lightweight startup warmup complete.")
     except Exception as exc:
         logger.debug("Startup warmup skipped/partial: %s", exc)
 
@@ -87,9 +87,9 @@ app.include_router(screener.router)
 app.include_router(system.router)
 
 
-@app.get("/api/health", tags=["system"])
-def api_health_check():
-    """Ultra-lightweight healthcheck for Render & UptimeRobot (exempt from APP_PIN)."""
+@app.api_route("/api/health", methods=["GET", "HEAD"], tags=["system"])
+async def api_health_check():
+    """Ultra-lightweight async healthcheck for Render & UptimeRobot GET/HEAD (exempt from APP_PIN)."""
     return {"status": "ok"}
 
 

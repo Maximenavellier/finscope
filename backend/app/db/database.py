@@ -44,7 +44,11 @@ def create_db_engine(database_url: str | None = None):
         kwargs["connect_args"] = {"check_same_thread": False, "timeout": 15}
     elif normalized_url.startswith("postgresql"):
         # Disable server-side prepared statements for Supabase/PgBouncer Transaction Poolers
+        # Keep connection pool lean for 512MB Render free-tier containers
         kwargs["connect_args"] = {"prepare_threshold": None}
+        kwargs["pool_size"] = 3
+        kwargs["max_overflow"] = 4
+        kwargs["pool_timeout"] = 15
         kwargs["pool_recycle"] = 300
     return create_engine(normalized_url, **kwargs)
 
@@ -91,3 +95,10 @@ def init_db() -> None:
         with engine.begin() as conn:
             if "fees_eur" not in lot_cols:
                 conn.execute(text("ALTER TABLE portfolio_lots ADD COLUMN fees_eur FLOAT NOT NULL DEFAULT 0"))
+
+    # Enforce PostgreSQL Row-Level Security (RLS) on all managed tables so Supabase PostgREST anon access is blocked
+    # while backend direct postgres connections remain unaffected.
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as conn:
+            for tbl in sorted(Base.metadata.tables.keys()):
+                conn.execute(text(f'ALTER TABLE public."{tbl}" ENABLE ROW LEVEL SECURITY'))

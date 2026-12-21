@@ -4,7 +4,7 @@ import logging
 import threading
 import time
 from bisect import bisect_right
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Literal, Optional
@@ -121,7 +121,7 @@ def _enrich_single_ticker(
                     red_flags: list[dict[str, Any]] = []
                 else:
                     try:
-                        prices = market_data_service.get_price_history(db, sym, period="MAX", refresh=False)
+                        prices = market_data_service.get_price_history(db, sym, period="1Y", refresh=False)
                     except Exception:
                         prices = None
                     funds = market_data_service.get_fundamentals(db, sym, refresh=False)
@@ -405,10 +405,13 @@ def _project_upcoming_ex_div_date(
 
 
 class PortfolioService:
+    MAX_DASHBOARD_CACHE_ENTRIES = 4
+    MAX_PERF_CACHE_ENTRIES = 8
+
     def __init__(self) -> None:
         self._resp_lock = threading.RLock()
-        self._dashboard_cache: dict[int, tuple[float, Any, dict[str, Any]]] = {}
-        self._perf_cache: dict[tuple[int, str, str, str, str], tuple[float, Any, dict[str, Any]]] = {}
+        self._dashboard_cache: OrderedDict[int, tuple[float, Any, dict[str, Any]]] = OrderedDict()
+        self._perf_cache: OrderedDict[tuple[int, str, str, str, str], tuple[float, Any, dict[str, Any]]] = OrderedDict()
 
     @staticmethod
     def _bind_id(db: Session) -> int:
@@ -831,6 +834,9 @@ class PortfolioService:
         )
         with self._resp_lock:
             self._dashboard_cache[bid] = (time.monotonic(), dash_sig, result)
+            self._dashboard_cache.move_to_end(bid)
+            while len(self._dashboard_cache) > self.MAX_DASHBOARD_CACHE_ENTRIES:
+                self._dashboard_cache.popitem(last=False)
         return result
 
     def create_position(self, db: Session, data: PortfolioPositionCreate) -> dict[str, Any]:
@@ -1687,6 +1693,9 @@ class PortfolioService:
         )
         with self._resp_lock:
             self._perf_cache[perf_cache_key] = (time.monotonic(), perf_sig, perf_result)
+            self._perf_cache.move_to_end(perf_cache_key)
+            while len(self._perf_cache) > self.MAX_PERF_CACHE_ENTRIES:
+                self._perf_cache.popitem(last=False)
         return perf_result
 
     @staticmethod

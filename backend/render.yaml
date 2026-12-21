@@ -27,4 +27,6 @@ services:
       - key: CACHE_TTL_FUNDAMENTALS_HOURS
         value: "24"
       - key: PEER_FETCH_CONCURRENCY
-        value: "3"
+        value: "2"
+      - key: MALLOC_ARENA_MAX
+        value: "2"

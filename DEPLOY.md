@@ -81,7 +81,7 @@ git push -u origin main
 Sur l'offre gratuite de Render, le backend se met en veille après **15 minutes d'inactivité** (d'où le bandeau *"Réveil du serveur en cours (20-30s)..."* affiché automatiquement par FinScope).
 Pour garder le serveur réactif en journée gratuitement :
 1. Créez un compte gratuit sur [uptimerobot.com](https://uptimerobot.com).
-2. **Add New Monitor** → Type `HTTP(s)` → URL `https://finscope-backend.onrender.com/api/health` → Intervalle `10 minutes` (ou `5 minutes`).
+2. **Add New Monitor** → Type `HTTP(s)` → URL `https://<VOTRE-VRAIE-URL-RENDER>.onrender.com/api/health` *(copiez l'URL exacte affichée en haut à gauche sur Render, avec son suffixe unique éventuel — n'utilisez pas l'exemple `finscope-backend.onrender.com`)* → Intervalle `10 minutes` (ou `5 minutes`).
 3. *Note : les 750 heures gratuites/mois de Render couvrent largement 1 seul service allumé 24h/24 (24 × 31 = 744 h).*
 
 ---
