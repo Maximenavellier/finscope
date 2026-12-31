@@ -112,7 +112,7 @@ export function ProjectionsClient() {
     return () => clearTimeout(timer);
   }, [defaults, runSimulation]);
 
-  const makeOption = (isModal: boolean): EChartsOption => {
+  const makeOption = useCallback((isModal: boolean): EChartsOption => {
     if (!result || result.points.length === 0) return {};
 
     const labels = result.points.map((p) => `${p.calendar_year}`);
@@ -235,10 +235,10 @@ export function ProjectionsClient() {
         },
       ],
     };
-  };
+  }, [result, isDark]);
 
-  const compactOption = useMemo(() => makeOption(false), [result, isDark]);
-  const modalOption = useMemo(() => makeOption(true), [result, isDark]);
+  const compactOption = useMemo(() => makeOption(false), [makeOption]);
+  const modalOption = useMemo(() => makeOption(true), [makeOption]);
 
   if (loadingInit) {
     return (

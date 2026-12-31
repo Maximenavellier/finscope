@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, ArrowUpDown, Briefcase } from "lucide-react";
 import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
@@ -23,42 +24,55 @@ function ScoreBadge({ val }: { val?: number | null }) {
   return <Badge variant={variant}>{Math.round(val)}</Badge>;
 }
 
-export function ScreenerTable({ items, sortBy, sortDir, onSort }: ScreenerTableProps) {
-  const { formatDisplayPrice } = useDisplayCurrency();
-  const SortHeader = ({
-    col,
-    label,
-    align = "right",
-  }: {
-    col: string;
-    label: string;
-    align?: "left" | "right";
-  }) => {
-    const active = sortBy === col;
-    return (
-      <th className={cn("px-3 py-3 font-semibold", align === "left" ? "text-left" : "text-right")}>
-        <button
-          type="button"
-          onClick={() => onSort(col)}
-          className={cn(
-            "inline-flex items-center gap-1 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer",
-            active && "text-blue-600 dark:text-blue-400"
-          )}
-        >
-          <span>{label}</span>
-          {active ? (
-            sortDir === "asc" ? (
-              <ArrowUp className="h-3 w-3" />
-            ) : (
-              <ArrowDown className="h-3 w-3" />
-            )
+function SortHeader({
+  col,
+  label,
+  align = "right",
+  sortBy,
+  sortDir,
+  onSort,
+}: {
+  col: string;
+  label: string;
+  align?: "left" | "right";
+  sortBy: string;
+  sortDir: "asc" | "desc";
+  onSort: (col: string) => void;
+}) {
+  const active = sortBy === col;
+  return (
+    <th className={cn("px-3 py-3 font-semibold", align === "left" ? "text-left" : "text-right")}>
+      <button
+        type="button"
+        onClick={() => onSort(col)}
+        className={cn(
+          "inline-flex items-center gap-1 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer",
+          active && "text-blue-600 dark:text-blue-400"
+        )}
+      >
+        <span>{label}</span>
+        {active ? (
+          sortDir === "asc" ? (
+            <ArrowUp className="h-3 w-3" />
           ) : (
-            <ArrowUpDown className="h-3 w-3 opacity-40" />
-          )}
-        </button>
-      </th>
-    );
-  };
+            <ArrowDown className="h-3 w-3" />
+          )
+        ) : (
+          <ArrowUpDown className="h-3 w-3 opacity-40" />
+        )}
+      </button>
+    </th>
+  );
+}
+
+export function ScreenerTable({ items, sortBy, sortDir, onSort }: ScreenerTableProps) {
+  const { formatDisplayPrice, ensureFxRate } = useDisplayCurrency();
+
+  useEffect(() => {
+    for (const item of items) {
+      ensureFxRate(item.currency);
+    }
+  }, [items, ensureFxRate]);
 
   return (
     <Card>
@@ -204,18 +218,18 @@ export function ScreenerTable({ items, sortBy, sortDir, onSort }: ScreenerTableP
               <table className="w-full min-w-[960px] border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400">
-                  <SortHeader col="ticker" label="Titre" align="left" />
+                  <SortHeader col="ticker" label="Titre" align="left" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
                   <th className="px-3 py-3 text-right font-semibold">Prix</th>
-                  <SortHeader col="score_global" label="Globale" />
-                  <SortHeader col="score_valuation" label="Valo" />
-                  <SortHeader col="score_growth" label="Croiss." />
-                  <SortHeader col="score_quality" label="Qualité" />
-                  <SortHeader col="score_health" label="Santé" />
-                  <SortHeader col="pe" label="PER" />
-                  <SortHeader col="forward_pe" label="PER prév." />
-                  <SortHeader col="rev_growth_1y" label="CA 1A" />
-                  <SortHeader col="net_margin" label="Marge nette" />
-                  <SortHeader col="net_debt_ebitda" label="Dette/EBITDA" />
+                  <SortHeader col="score_global" label="Globale" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <SortHeader col="score_valuation" label="Valo" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <SortHeader col="score_growth" label="Croiss." sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <SortHeader col="score_quality" label="Qualité" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <SortHeader col="score_health" label="Santé" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <SortHeader col="pe" label="PER" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <SortHeader col="forward_pe" label="PER prév." sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <SortHeader col="rev_growth_1y" label="CA 1A" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <SortHeader col="net_margin" label="Marge nette" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <SortHeader col="net_debt_ebitda" label="Dette/EBITDA" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">

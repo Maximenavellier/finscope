@@ -42,7 +42,7 @@ const EMPTY_BUNDLE: AssetBundle = {
 export function CompareClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { displayCurrency } = useDisplayCurrency();
+  const { displayCurrency, registerFxRate } = useDisplayCurrency();
 
   const paramA = (searchParams.get("a") || "").trim().toUpperCase();
   const paramB = (searchParams.get("b") || "").trim().toUpperCase();
@@ -101,6 +101,9 @@ export function CompareClient() {
         if (ovRes.status === "rejected") {
           throw ovRes.reason;
         }
+        if (ovRes.value.info.currency && typeof ovRes.value.info.fx_to_eur_rate === "number") {
+          registerFxRate(ovRes.value.info.currency, ovRes.value.info.fx_to_eur_rate);
+        }
         setter({
           overview: ovRes.value,
           prices: pxRes.status === "fulfilled" ? pxRes.value : null,
@@ -122,7 +125,7 @@ export function CompareClient() {
         });
       }
     },
-    []
+    [registerFxRate]
   );
 
   useEffect(() => {

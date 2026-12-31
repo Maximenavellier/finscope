@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
 import { useTheme } from "next-themes";
 import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
@@ -75,11 +75,15 @@ export function FinanceGrowthTab({
     segments?.segments?.[0]?.name || null
   );
 
-  const { convertAmount, resolveCurrency } = useDisplayCurrency();
+  const { convertAmount, resolveCurrency, ensureFxRate } = useDisplayCurrency();
   const rawCur = fundamentals?.currency || "USD";
   const cur = resolveCurrency(rawCur);
   const curSym = currencySymbol(cur);
   const conv = (v: number | null | undefined) => convertAmount(v, rawCur);
+
+  useEffect(() => {
+    ensureFxRate(rawCur);
+  }, [rawCur, ensureFxRate]);
 
   const records = useMemo(() => {
     if (!fundamentals?.available) return [];
@@ -106,12 +110,15 @@ export function FinanceGrowthTab({
 
   const textColor = isDark ? "#94A3B8" : "#64748B";
   const splitColor = isDark ? "rgba(148,163,184,0.12)" : "rgba(148,163,184,0.22)";
-  const tooltipBase = {
-    trigger: "axis" as const,
-    backgroundColor: isDark ? "#0F172A" : "#FFFFFF",
-    borderColor: isDark ? "#334155" : "#E2E8F0",
-    textStyle: { color: isDark ? "#F8FAFC" : "#0F172A", fontSize: 12 },
-  };
+  const tooltipBase = useMemo(
+    () => ({
+      trigger: "axis" as const,
+      backgroundColor: isDark ? "#0F172A" : "#FFFFFF",
+      borderColor: isDark ? "#334155" : "#E2E8F0",
+      textStyle: { color: isDark ? "#F8FAFC" : "#0F172A", fontSize: 12 },
+    }),
+    [isDark]
+  );
 
   const makeBarOptions = (
     name: string,
@@ -458,7 +465,7 @@ export function FinanceGrowthTab({
         },
       ],
     };
-  }, [segments, activeSeg, segDonutOpt, cur, rawCur, convertAmount, textColor, splitColor]);
+  }, [segments, activeSeg, segDonutOpt, cur, rawCur, convertAmount, textColor, splitColor, tooltipBase]);
 
   // 9. Dividendes annuels (uniquement si versés)
   const divs = fundamentals?.dividends_annual || [];

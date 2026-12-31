@@ -319,6 +319,8 @@ async function executeFetch<T>(path: string, init?: RequestInit): Promise<T> {
       if (typeof window !== "undefined") {
         try {
           window.localStorage.removeItem("finscope_portfolio_snapshot_v1");
+          window.localStorage.removeItem("finscope_radar_snapshot_v1");
+          window.localStorage.removeItem("finscope_screener_snapshot_v1");
         } catch {
           // ignore storage errors
         }

@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
 import { TrendingDown, TrendingUp } from "lucide-react";
 import { useTheme } from "next-themes";
+import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
 import { ExpandableChartCard } from "@/components/stock/ExpandableChartCard";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,7 +20,13 @@ interface ScoreHistoryCardProps {
 export function ScoreHistoryCard({ scoreHistory, currency }: ScoreHistoryCardProps) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
+  const { convertAmount, resolveCurrency, ensureFxRate } = useDisplayCurrency();
+  const dispCur = resolveCurrency(currency);
   const [showPillars, setShowPillars] = useState(false);
+
+  useEffect(() => {
+    ensureFxRate(currency);
+  }, [currency, ensureFxRate]);
 
   const points = useMemo(() => scoreHistory?.points || [], [scoreHistory]);
   const hasChart = points.length >= 2;
@@ -28,7 +35,7 @@ export function ScoreHistoryCard({ scoreHistory, currency }: ScoreHistoryCardPro
   const trendVariant =
     delta != null && delta >= 4 ? "emerald" : delta != null && delta <= -4 ? "coral" : "secondary";
 
-  const makeOption = (isModal: boolean): EChartsOption => {
+  const makeOption = useCallback((isModal: boolean): EChartsOption => {
     if (!hasChart) return {};
     const labels = points.map((p) => (p.label === "Actuel" ? "Actuel" : p.label));
     const textColor = isDark ? "#94A3B8" : "#64748B";
@@ -122,7 +129,8 @@ export function ScoreHistoryCard({ scoreHistory, currency }: ScoreHistoryCardPro
           const idx = items[0]?.dataIndex;
           if (typeof idx !== "number" || !points[idx]) return "";
           const pt = points[idx];
-          const pxStr = isValidNumber(pt.price) ? formatPrice(pt.price, currency) : null;
+          const pxConv = convertAmount(pt.price, currency);
+          const pxStr = isValidNumber(pxConv) ? formatPrice(pxConv, dispCur) : null;
           const rows = [
             `<div style="font-weight:600;margin-bottom:4px;">${pt.label} · ${formatDateFR(pt.date)}${
               pxStr ? ` · Cours ${pxStr}` : ""
@@ -179,16 +187,10 @@ export function ScoreHistoryCard({ scoreHistory, currency }: ScoreHistoryCardPro
       },
       series,
     };
-  };
+  }, [hasChart, points, showPillars, isDark, currency, dispCur, convertAmount]);
 
-  const compactOption = useMemo(
-    () => makeOption(false),
-    [points, showPillars, isDark, currency]
-  );
-  const modalOption = useMemo(
-    () => makeOption(true),
-    [points, showPillars, isDark, currency]
-  );
+  const compactOption = useMemo(() => makeOption(false), [makeOption]);
+  const modalOption = useMemo(() => makeOption(true), [makeOption]);
 
   if (!scoreHistory || points.length === 0) {
     return null;

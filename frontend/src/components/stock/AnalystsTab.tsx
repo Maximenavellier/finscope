@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import type { EChartsOption } from "echarts";
 import { useTheme } from "next-themes";
 import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
@@ -92,20 +92,27 @@ export function AnalystsTab({
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 
-  const { convertAmount, resolveCurrency } = useDisplayCurrency();
+  const { convertAmount, resolveCurrency, ensureFxRate } = useDisplayCurrency();
   const rawCur = analysts?.currency || currency || "USD";
   const cur = resolveCurrency(rawCur);
   const curSym = currencySymbol(cur);
   const conv = (v: number | null | undefined) => convertAmount(v, rawCur);
 
+  useEffect(() => {
+    ensureFxRate(rawCur);
+  }, [rawCur, ensureFxRate]);
+
   const textColor = isDark ? "#94A3B8" : "#64748B";
   const splitColor = isDark ? "rgba(148,163,184,0.12)" : "rgba(148,163,184,0.22)";
-  const tooltipBase = {
-    trigger: "axis" as const,
-    backgroundColor: isDark ? "#0F172A" : "#FFFFFF",
-    borderColor: isDark ? "#334155" : "#E2E8F0",
-    textStyle: { color: isDark ? "#F8FAFC" : "#0F172A", fontSize: 12 },
-  };
+  const tooltipBase = useMemo(
+    () => ({
+      trigger: "axis" as const,
+      backgroundColor: isDark ? "#0F172A" : "#FFFFFF",
+      borderColor: isDark ? "#334155" : "#E2E8F0",
+      textStyle: { color: isDark ? "#F8FAFC" : "#0F172A", fontSize: 12 },
+    }),
+    [isDark]
+  );
 
   // 1. Objectifs de prix 12 mois
   const priceTargetChart = useMemo(() => {
@@ -578,8 +585,8 @@ export function AnalystsTab({
       <ExpandableChartCard
         title="Surprises Chiffre d'affaires"
         subtitle="Estimé vs Réel (trimestriel)"
-        tooltip="Écart en pourcentage entre le bénéfice par action (BPA) publié et l'estimation moyenne des analystes chaque trimestre."
-        tooltipExample="Exemple : Les analystes attendaient 2,00 € de BPA, la boîte publie 2,16 € = surprise positive de +8 %. En gros, des barres vertes régulières prouvent une direction qui tient (et dépasse) ses promesses."
+        tooltip="Écart en pourcentage entre le chiffre d'affaires publié et le consensus attendu par les analystes chaque trimestre."
+        tooltipExample="Exemple : Les analystes attendaient 100 M€ de ventes, la boîte publie 105 M€ = surprise positive de +5 %. En gros, des barres vertes régulières montrent une demande commerciale plus forte que prévu."
         option={revenueSurpriseChart.compact}
         modalOption={revenueSurpriseChart.modal}
         hasData={revenueSurpriseChart.hasData}

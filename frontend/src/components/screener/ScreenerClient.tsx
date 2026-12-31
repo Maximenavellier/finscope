@@ -11,7 +11,12 @@ import { ScreenerTable } from "@/components/screener/ScreenerTable";
 import { SeedStatusBanner } from "@/components/screener/SeedStatusBanner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getScreener, getScreenerSeedStatus, startScreenerSeed } from "@/lib/api";
+import {
+  clearApiCache,
+  getScreener,
+  getScreenerSeedStatus,
+  startScreenerSeed,
+} from "@/lib/api";
 import type { ScreenerQueryParams, ScreenerResponse, SeedStatusResponse } from "@/lib/types";
 
 const INITIAL_FILTERS: ScreenerFiltersState = {
@@ -123,13 +128,39 @@ export function ScreenerClient() {
       if (reqId !== reqIdRef.current) return;
       setData(res);
       setError(null);
+      const isDefaultQuery =
+        !activePreset &&
+        page === 1 &&
+        sortBy === "score_global" &&
+        sortDir === "desc" &&
+        !filters.q &&
+        filters.asset_type === "ALL" &&
+        filters.region === "ALL" &&
+        !filters.pea_only &&
+        !filters.only_scored &&
+        filters.sector === "ALL" &&
+        !filters.min_global &&
+        !filters.min_valuation &&
+        !filters.min_growth &&
+        !filters.min_quality &&
+        !filters.min_health &&
+        !filters.max_pe &&
+        !filters.min_rev_growth_pct &&
+        !filters.max_net_debt_ebitda;
+      if (isDefaultQuery && typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(SCREENER_SNAPSHOT_KEY, JSON.stringify(res));
+        } catch {
+          // ignore storage quota errors
+        }
+      }
     } catch (err) {
       if (reqId !== reqIdRef.current) return;
       setError(err instanceof Error ? err.message : "Impossible de charger le screener.");
     } finally {
       if (reqId === reqIdRef.current) setLoading(false);
     }
-  }, [filters, sortBy, sortDir, page]);
+  }, [filters, activePreset, sortBy, sortDir, page]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -150,6 +181,7 @@ export function ScreenerClient() {
       try {
         const next = await getScreenerSeedStatus();
         setSeedStatus(next);
+        clearApiCache("/api/screener");
         await fetchScreenerData();
         if (next.status !== "running") {
           clearInterval(interval);

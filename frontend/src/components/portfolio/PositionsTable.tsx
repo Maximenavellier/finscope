@@ -93,6 +93,7 @@ function AssetLogo({
   if (logoUrl && !imgFailed) {
     return (
       <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={logoUrl}
           alt={name || ticker}

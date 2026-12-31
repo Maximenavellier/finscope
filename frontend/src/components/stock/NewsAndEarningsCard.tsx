@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect } from "react";
 import { ExternalLink, Newspaper, TrendingDown, TrendingUp } from "lucide-react";
+import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDateFR, formatPercent, formatPrice, isValidNumber } from "@/lib/formatters";
@@ -22,8 +24,14 @@ export function NewsAndEarningsCard({
   currency,
   isEtf = false,
 }: NewsAndEarningsCardProps) {
+  const { convertAmount, resolveCurrency, ensureFxRate } = useDisplayCurrency();
+  const dispCur = resolveCurrency(currency);
   const recentQuarters = (surprises?.eps || []).slice(-4).reverse();
   const newsItems = (news?.items || []).slice(0, 5);
+
+  useEffect(() => {
+    ensureFxRate(currency);
+  }, [currency, ensureFxRate]);
 
   return (
     <div className={cn("grid grid-cols-1 gap-6", !isEtf && "lg:grid-cols-2")}>
@@ -66,10 +74,10 @@ export function NewsAndEarningsCard({
                       <div className="flex items-center gap-3 tabular-nums">
                         <div className="text-right">
                           <p className="font-semibold text-slate-900 dark:text-slate-100">
-                            Réel : {formatPrice(q.actual, currency)}
+                            Réel : {formatPrice(convertAmount(q.actual, currency), dispCur)}
                           </p>
                           <p className="text-[11px] text-slate-400">
-                            Attendu : {formatPrice(q.estimated, currency)}
+                            Attendu : {formatPrice(convertAmount(q.estimated, currency), dispCur)}
                           </p>
                         </div>
 

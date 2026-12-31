@@ -113,12 +113,15 @@ export function CompareChartsGrid({
 
   const textColor = isDark ? "#94A3B8" : "#64748B";
   const splitColor = isDark ? "rgba(148,163,184,0.12)" : "rgba(148,163,184,0.22)";
-  const tooltipBase = {
-    trigger: "axis" as const,
-    backgroundColor: isDark ? "#0F172A" : "#FFFFFF",
-    borderColor: isDark ? "#334155" : "#E2E8F0",
-    textStyle: { color: isDark ? "#F8FAFC" : "#0F172A", fontSize: 12 },
-  };
+  const tooltipBase = useMemo(
+    () => ({
+      trigger: "axis" as const,
+      backgroundColor: isDark ? "#0F172A" : "#FFFFFF",
+      borderColor: isDark ? "#334155" : "#E2E8F0",
+      textStyle: { color: isDark ? "#F8FAFC" : "#0F172A", fontSize: 12 },
+    }),
+    [isDark]
+  );
 
   // 1. Performance boursière comparée (Base 100 / Var %)
   const priceChart = useMemo(() => {

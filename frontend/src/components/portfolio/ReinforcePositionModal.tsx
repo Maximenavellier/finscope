@@ -26,7 +26,7 @@ export function ReinforcePositionModal({
   position,
   onReinforced,
 }: ReinforcePositionModalProps) {
-  const { displayCurrency, convertAmount, eurusdRate } = useDisplayCurrency();
+  const { displayCurrency, convertAmount, eurusdRate, ensureFxRate } = useDisplayCurrency();
 
   const [mode, setMode] = useState<"amount" | "qty">("amount");
   const [amountInput, setAmountInput] = useState("500");
@@ -50,11 +50,31 @@ export function ReinforcePositionModal({
     setFeesEur(position.envelope === "CTO" ? "1" : "0");
     setNotes("");
 
-    const liveEur = convertAmount(position.current_price, position.asset_currency, "EUR");
+    ensureFxRate(position.asset_currency);
+    ensureFxRate(position.currency);
+
+    const assetCurUpper = (position.asset_currency || "EUR").trim().toUpperCase();
+    const isDirectEurUsd = assetCurUpper === "EUR" || assetCurUpper === "USD";
+    const derivedUnitEur =
+      position.quantity != null && position.quantity > 0 && position.current_value_eur > 0
+        ? position.current_value_eur / position.quantity
+        : null;
+    const liveEur = isDirectEurUsd
+      ? convertAmount(position.current_price, position.asset_currency, "EUR")
+      : (derivedUnitEur ?? convertAmount(position.current_price, position.asset_currency, "EUR"));
     const pruEur = convertAmount(position.pru, position.currency, "EUR");
     const initPx = liveEur ?? pruEur;
     setUnitPrice(initPx && initPx > 0 ? String(Number(initPx.toFixed(2))) : "");
-  }, [open, position, convertAmount]);
+  }, [open, position, convertAmount, ensureFxRate]);
+
+  useEffect(() => {
+    if (!open || saving) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onOpenChange(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, saving, onOpenChange]);
 
   const handleCurrencyToggle = (nextCur: "EUR" | "USD") => {
     if (nextCur === buyCurrency) return;

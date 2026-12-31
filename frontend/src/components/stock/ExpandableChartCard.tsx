@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ECharts, EChartsOption } from "echarts";
 import { Download, Maximize2, X } from "lucide-react";
 import { useTheme } from "next-themes";
@@ -49,6 +49,15 @@ export function ExpandableChartCard({
   const isDark = resolvedTheme === "dark";
   const [expanded, setExpanded] = useState(false);
   const modalChartRef = useRef<ECharts | null>(null);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExpanded(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [expanded]);
 
   const handleDownloadPng = () => {
     const inst = modalChartRef.current;
@@ -110,6 +119,9 @@ export function ExpandableChartCard({
 
       {expanded && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-xs sm:p-6"
           onClick={() => setExpanded(false)}
         >

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ECharts, EChartsOption } from "echarts";
 import { Download, Loader2, Maximize2, X } from "lucide-react";
 import { useTheme } from "next-themes";
@@ -95,35 +95,50 @@ export function PriceChartCard({
   const [showSplits, setShowSplits] = useState(true);
   const [showTransactions, setShowTransactions] = useState(true);
 
+  const fetchPeriodOrCurrency = useCallback(
+    async (nextPeriod: string, nextCurrency: string) => {
+      setPeriod(nextPeriod);
+      setCurrency(nextCurrency);
+      setLoading(true);
+      try {
+        const data = await getStockPrices(ticker, nextPeriod, nextCurrency);
+        setPrices(data);
+      } catch {
+        // keep previous series on transient error
+      } finally {
+        setLoading(false);
+      }
+    },
+    [ticker]
+  );
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExpanded(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [expanded]);
+
+  const prevDisplayCurrencyRef = useRef(displayCurrency);
+
   useEffect(() => {
     if (initialPrices) {
       setPrices(initialPrices);
       setPeriod(initialPrices.period || "5Y");
-      setCurrency(initialPrices.currency || displayCurrency);
+      setCurrency(initialPrices.currency || "EUR");
     }
-  }, [initialPrices, displayCurrency]);
+  }, [initialPrices]);
 
   useEffect(() => {
+    if (prevDisplayCurrencyRef.current === displayCurrency) return;
+    prevDisplayCurrencyRef.current = displayCurrency;
     if (!prices) return;
     if (prices.currency !== displayCurrency) {
       fetchPeriodOrCurrency(period, displayCurrency);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayCurrency]);
-
-  const fetchPeriodOrCurrency = async (nextPeriod: string, nextCurrency: string) => {
-    setPeriod(nextPeriod);
-    setCurrency(nextCurrency);
-    setLoading(true);
-    try {
-      const data = await getStockPrices(ticker, nextPeriod, nextCurrency);
-      setPrices(data);
-    } catch {
-      // keep previous series on transient error
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [displayCurrency, period, prices, fetchPeriodOrCurrency]);
 
   const handleDownloadPng = (targetRef: React.RefObject<ECharts | null>) => {
     const inst = targetRef.current;

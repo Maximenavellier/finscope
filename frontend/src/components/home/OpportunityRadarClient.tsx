@@ -80,7 +80,7 @@ function RadarLogo({
 const RADAR_SNAPSHOT_KEY = "finscope_radar_snapshot_v1";
 
 export function OpportunityRadarClient() {
-  const { displayCurrency, convertAmount, formatDisplayPrice } = useDisplayCurrency();
+  const { displayCurrency, convertAmount, formatDisplayPrice, ensureFxRate } = useDisplayCurrency();
   const [radar, setRadar] = useState<OpportunityRadarResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -132,6 +132,12 @@ export function OpportunityRadarClient() {
     }
     loadRadar(false, hasSnap);
   }, [loadRadar]);
+
+  useEffect(() => {
+    for (const item of radar?.items || []) {
+      ensureFxRate(item.currency);
+    }
+  }, [radar, ensureFxRate]);
 
   const openSearch = () => {
     window.dispatchEvent(new CustomEvent("finscope:open-search"));

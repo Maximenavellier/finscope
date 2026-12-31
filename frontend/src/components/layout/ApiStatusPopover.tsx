@@ -29,22 +29,29 @@ export function ApiStatusPopover() {
   }, []);
 
   useEffect(() => {
-    loadStatus(false);
+    const timer = setTimeout(() => {
+      loadStatus(false);
+    }, 2500);
+    return () => clearTimeout(timer);
   }, [loadStatus]);
 
   useEffect(() => {
     if (!open) return;
-    if (!status && !loading) {
-      loadStatus(false);
-    }
     const onDocClick = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) {
         setOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
     document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
-  }, [open, status, loading, loadStatus]);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
 
   const handleClearCache = async () => {
     setClearing(true);
@@ -67,7 +74,13 @@ export function ApiStatusPopover() {
     <div ref={ref} className="relative">
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          const next = !open;
+          setOpen(next);
+          if (next && !status && !loading) {
+            loadStatus(false);
+          }
+        }}
         title="Statut des sources de données & cache"
         className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
       >

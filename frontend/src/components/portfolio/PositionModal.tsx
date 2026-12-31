@@ -111,6 +111,15 @@ export function PositionModal({
     };
   }, [ticker, open, tickerLocked]);
 
+  useEffect(() => {
+    if (!open || saving) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onOpenChange(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, saving, onOpenChange]);
+
   if (!open) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {

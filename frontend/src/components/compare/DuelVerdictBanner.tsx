@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Trophy } from "lucide-react";
 import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
@@ -149,61 +149,61 @@ export function DuelVerdictBanner({
   const isEtfDuel =
     overviewA.scores.mode === "ETF" || overviewB.scores.mode === "ETF";
 
-  let winsA = 0;
-  let winsB = 0;
-  const proseWinsA: string[] = [];
-  const proseWinsB: string[] = [];
-
-  const pillarBreakdown = PILLARS.map((p) => {
-    const sA = overviewA.scores[p.key]?.score;
-    const sB = overviewB.scores[p.key]?.score;
-    let winner: "A" | "B" | "tie" | null = null;
-    if (isValidNumber(sA) && isValidNumber(sB)) {
-      const rA = Math.round(sA);
-      const rB = Math.round(sB);
-      if (rA === rB) {
-        winner = "tie";
-      } else if (rA > rB) {
-        winner = "A";
-        winsA += 1;
-        proseWinsA.push(p.prose);
-      } else {
-        winner = "B";
-        winsB += 1;
-        proseWinsB.push(p.prose);
+  const { pillarBreakdown, summarySentence, winsA, winsB } = useMemo(() => {
+    const breakdown = PILLARS.map((p) => {
+      const sA = overviewA.scores[p.key]?.score;
+      const sB = overviewB.scores[p.key]?.score;
+      let winner: "A" | "B" | "tie" | null = null;
+      if (isValidNumber(sA) && isValidNumber(sB)) {
+        const rA = Math.round(sA);
+        const rB = Math.round(sB);
+        if (rA === rB) {
+          winner = "tie";
+        } else if (rA > rB) {
+          winner = "A";
+        } else {
+          winner = "B";
+        }
       }
-    }
-    return { ...p, sA, sB, winner };
-  });
+      return { ...p, sA, sB, winner };
+    });
 
-  let summarySentence = "";
-  if (isEtfDuel) {
-    const gA = overviewA.scores.global.score;
-    const gB = overviewB.scores.global.score;
-    if (isValidNumber(gA) && isValidNumber(gB)) {
-      if (Math.abs(gA - gB) < 1) {
-        summarySentence = `Duel très serré entre ${tkA} (${Math.round(gA)}/100) et ${tkB} (${Math.round(gB)}/100) sur le profil ETF.`;
-      } else if (gA > gB) {
-        summarySentence = `${tkA} prend l'avantage sur la note globale ETF (${Math.round(gA)}/100 contre ${Math.round(gB)}/100 pour ${tkB}).`;
+    const proseWinsA = breakdown.filter((p) => p.winner === "A").map((p) => p.prose);
+    const proseWinsB = breakdown.filter((p) => p.winner === "B").map((p) => p.prose);
+    const winsA = proseWinsA.length;
+    const winsB = proseWinsB.length;
+
+    let sentence = "";
+    if (isEtfDuel) {
+      const gA = overviewA.scores.global.score;
+      const gB = overviewB.scores.global.score;
+      if (isValidNumber(gA) && isValidNumber(gB)) {
+        if (Math.abs(gA - gB) < 1) {
+          sentence = `Duel très serré entre ${tkA} (${Math.round(gA)}/100) et ${tkB} (${Math.round(gB)}/100) sur le profil ETF.`;
+        } else if (gA > gB) {
+          sentence = `${tkA} prend l'avantage sur la note globale ETF (${Math.round(gA)}/100 contre ${Math.round(gB)}/100 pour ${tkB}).`;
+        } else {
+          sentence = `${tkB} prend l'avantage sur la note globale ETF (${Math.round(gB)}/100 contre ${Math.round(gA)}/100 pour ${tkA}).`;
+        }
       } else {
-        summarySentence = `${tkB} prend l'avantage sur la note globale ETF (${Math.round(gB)}/100 contre ${Math.round(gA)}/100 pour ${tkA}).`;
+        sentence = `Comparaison directe entre ${tkA} et ${tkB}.`;
       }
+    } else if (winsA === 0 && winsB === 0) {
+      sentence = `Égalité parfaite entre ${tkA} et ${tkB} sur l'ensemble des piliers notés.`;
+    } else if (winsA > winsB && winsB === 0) {
+      sentence = `${tkA} l'emporte sur toute la ligne en dominant ${formatJoinFr(proseWinsA)}.`;
+    } else if (winsB > winsA && winsA === 0) {
+      sentence = `${tkB} l'emporte sur toute la ligne en dominant ${formatJoinFr(proseWinsB)}.`;
+    } else if (winsA === winsB) {
+      sentence = `Match nul (${winsA} à ${winsB}) : ${tkA} brille sur ${formatJoinFr(proseWinsA)}, tandis que ${tkB} prend l'avantage sur ${formatJoinFr(proseWinsB)}.`;
+    } else if (winsA > winsB) {
+      sentence = `${tkA} prend l'avantage sur ${formatJoinFr(proseWinsA)}, mais ${tkB} reste devant sur ${formatJoinFr(proseWinsB)}.`;
     } else {
-      summarySentence = `Comparaison directe entre ${tkA} et ${tkB}.`;
+      sentence = `${tkB} prend l'avantage sur ${formatJoinFr(proseWinsB)}, mais ${tkA} garde l'atout sur ${formatJoinFr(proseWinsA)}.`;
     }
-  } else if (winsA === 0 && winsB === 0) {
-    summarySentence = `Égalité parfaite entre ${tkA} et ${tkB} sur l'ensemble des piliers notés.`;
-  } else if (winsA > winsB && winsB === 0) {
-    summarySentence = `${tkA} l'emporte sur toute la ligne en dominant ${formatJoinFr(proseWinsA)}.`;
-  } else if (winsB > winsA && winsA === 0) {
-    summarySentence = `${tkB} l'emporte sur toute la ligne en dominant ${formatJoinFr(proseWinsB)}.`;
-  } else if (winsA === winsB) {
-    summarySentence = `Match nul (${winsA} à ${winsB}) : ${tkA} brille sur ${formatJoinFr(proseWinsA)}, tandis que ${tkB} prend l'avantage sur ${formatJoinFr(proseWinsB)}.`;
-  } else if (winsA > winsB) {
-    summarySentence = `${tkA} prend l'avantage sur ${formatJoinFr(proseWinsA)}, mais ${tkB} reste devant sur ${formatJoinFr(proseWinsB)}.`;
-  } else {
-    summarySentence = `${tkB} prend l'avantage sur ${formatJoinFr(proseWinsB)}, mais ${tkA} garde l'atout sur ${formatJoinFr(proseWinsA)}.`;
-  }
+
+    return { pillarBreakdown: breakdown, summarySentence: sentence, winsA, winsB };
+  }, [overviewA, overviewB, isEtfDuel, tkA, tkB]);
 
   return (
     <div className="space-y-4">

@@ -4,35 +4,11 @@ import { useEffect, useRef } from "react";
 import type { ECharts, EChartsOption } from "echarts";
 import { cn } from "@/lib/utils";
 
-let echartsCorePromise: Promise<typeof import("echarts/core")> | null = null;
+let echartsCorePromise: Promise<typeof import("./echarts-setup")["echarts"]> | null = null;
 
 function loadEChartsCore() {
   if (!echartsCorePromise) {
-    echartsCorePromise = Promise.all([
-      import("echarts/core"),
-      import("echarts/charts"),
-      import("echarts/components"),
-      import("echarts/renderers"),
-    ]).then(([core, charts, components, renderers]) => {
-      core.use([
-        charts.LineChart,
-        charts.BarChart,
-        charts.PieChart,
-        charts.RadarChart,
-        charts.ScatterChart,
-        components.GridComponent,
-        components.TooltipComponent,
-        components.LegendComponent,
-        components.DataZoomComponent,
-        components.MarkLineComponent,
-        components.MarkPointComponent,
-        components.RadarComponent,
-        components.AxisPointerComponent,
-        components.TitleComponent,
-        renderers.CanvasRenderer,
-      ]);
-      return core;
-    });
+    echartsCorePromise = import("./echarts-setup").then((mod) => mod.echarts);
   }
   return echartsCorePromise;
 }

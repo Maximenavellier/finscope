@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { BellRing, Pencil, Plus, Trash2 } from "lucide-react";
 import { useDisplayCurrency } from "@/components/layout/CurrencyProvider";
@@ -21,7 +22,14 @@ interface WatchlistTabProps {
 export function WatchlistTab({ watchlist, onAdd, onEdit, onDelete }: WatchlistTabProps) {
   const items = watchlist?.items || [];
   const alertsCount = watchlist?.alerts_count || 0;
-  const { formatDisplayPrice } = useDisplayCurrency();
+  const { formatDisplayPrice, ensureFxRate } = useDisplayCurrency();
+
+  useEffect(() => {
+    for (const item of items) {
+      ensureFxRate(item.currency);
+      ensureFxRate(item.target_currency);
+    }
+  }, [items, ensureFxRate]);
 
   return (
     <div className="space-y-4">

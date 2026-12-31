@@ -68,7 +68,7 @@ export function PortfolioClient() {
   const [perfForceSeq, setPerfForceSeq] = useState(0);
   const handledMaxForceSeqRef = useRef(0);
   const [exportNotice, setExportNotice] = useState<{ msg: string; isError: boolean } | null>(null);
-  const { displayCurrency, syncEurUsdRate } = useDisplayCurrency();
+  const { displayCurrency, syncEurUsdRate, ensureFxRate } = useDisplayCurrency();
   const [periodicMode, setPeriodicMode] = useState<"real" | "backtest">(savedPeriodicMode);
   const [targetAnnualPct, setTargetAnnualPct] = useState<number>(() => {
     if (typeof window !== "undefined") {
@@ -200,6 +200,13 @@ export function PortfolioClient() {
   }, [loadData]);
 
   const positionsCount = portfolio?.positions.length ?? 0;
+
+  useEffect(() => {
+    for (const pos of portfolio?.positions || []) {
+      ensureFxRate(pos.asset_currency);
+      ensureFxRate(pos.currency);
+    }
+  }, [portfolio, ensureFxRate]);
 
   useEffect(() => {
     if (positionsCount <= 0) {

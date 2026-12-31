@@ -166,7 +166,7 @@ export function PortfolioPerformanceCard({
     setSuggestions([]);
   };
 
-  const makeOption = (isModal: boolean): EChartsOption => {
+  const makeOption = useCallback((isModal: boolean): EChartsOption => {
     if (!data || data.points.length === 0) return {};
     const dates = data.points.map((p) => formatDateFR(p.date));
     const portSeries = data.points.map((p) =>
@@ -351,10 +351,10 @@ export function PortfolioPerformanceCard({
         },
       ],
     };
-  };
+  }, [data, scaleMode, isDark, displayCurrency]);
 
-  const compactOption = useMemo(() => makeOption(false), [data, scaleMode, isDark, displayCurrency]);
-  const modalOption = useMemo(() => makeOption(true), [data, scaleMode, isDark, displayCurrency]);
+  const compactOption = useMemo(() => makeOption(false), [makeOption]);
+  const modalOption = useMemo(() => makeOption(true), [makeOption]);
 
   const topControls = (
     <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
 import { useTheme } from "next-themes";
 import { ExpandableChartCard } from "@/components/stock/ExpandableChartCard";
@@ -62,7 +62,7 @@ export function PortfolioPeriodicReturnsCard({
     return { best, worst, posCount, total: items.length };
   }, [items]);
 
-  const makeOption = (isModal: boolean): EChartsOption => {
+  const makeOption = useCallback((isModal: boolean): EChartsOption => {
     if (items.length === 0) return {};
     const labels = items.map((i) => i.label);
     const textColor = isDark ? "#94A3B8" : "#64748B";
@@ -199,10 +199,10 @@ export function PortfolioPeriodicReturnsCard({
         },
       ],
     };
-  };
+  }, [items, data, periodTargetPct, isDark]);
 
-  const compactOption = useMemo(() => makeOption(false), [items, data, periodTargetPct, isDark]);
-  const modalOption = useMemo(() => makeOption(true), [items, data, periodTargetPct, isDark]);
+  const compactOption = useMemo(() => makeOption(false), [makeOption]);
+  const modalOption = useMemo(() => makeOption(true), [makeOption]);
 
   const topControls = (
     <div className="flex flex-wrap items-center justify-between gap-2">
