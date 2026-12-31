@@ -411,6 +411,18 @@ _bg_lock = threading.Lock()
 _bg_inflight: set[str] = set()
 _bg_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="finscope-bg")
 
+_fx_hist_locks_guard = threading.Lock()
+_fx_hist_locks: dict[str, threading.Lock] = {}
+
+
+def _get_fx_hist_lock(key: str) -> threading.Lock:
+    with _fx_hist_locks_guard:
+        lock = _fx_hist_locks.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _fx_hist_locks[key] = lock
+        return lock
+
 
 class MarketDataService:
     """Multi-source market data aggregator with DB-backed multi-TTL caching."""
@@ -839,6 +851,147 @@ class MarketDataService:
             "updated_at": updated_at_iso,
             "is_stale": is_stale,
         }
+
+    @staticmethod
+    def _compact_fx_series(series: list[list[Any]]) -> list[list[Any]]:
+        """Keep full daily FX bars for the last 10 years, weekly beyond 10y so payload stays L1-cacheable."""
+        if len(series) <= 2800:
+            return series
+        try:
+            last_dt = datetime.strptime(str(series[-1][0]), "%Y-%m-%d")
+        except Exception:
+            return series
+
+        daily_cutoff = (last_dt - timedelta(days=3660)).strftime("%Y-%m-%d")
+        weekly_bucket: dict[str, list[Any]] = {}
+        recent_daily: list[list[Any]] = []
+        first_pt = series[0]
+
+        for row in series:
+            dt_str = str(row[0])
+            if dt_str >= daily_cutoff:
+                recent_daily.append(row)
+            else:
+                try:
+                    iso = datetime.strptime(dt_str, "%Y-%m-%d").isocalendar()
+                    wkey = f"{iso[0]}-W{iso[1]:02d}"
+                except Exception:
+                    wkey = dt_str[:7]
+                weekly_bucket[wkey] = row
+
+        merged: dict[str, list[Any]] = {}
+        for row in weekly_bucket.values():
+            merged[str(row[0])] = row
+        if str(first_pt[0]) < daily_cutoff:
+            merged[str(first_pt[0])] = first_pt
+
+        older_sorted = [merged[d] for d in sorted(merged.keys())]
+        return older_sorted + recent_daily
+
+    def get_fx_history(
+        self,
+        db: Session,
+        from_currency: str,
+        to_currency: str = "EUR",
+        refresh: bool = False,
+    ) -> Optional[tuple[list[str], list[float]]]:
+        """Return historical daily (dates, rates) converting from_currency -> to_currency, or None if unavailable."""
+        src, subunit_scale = self._normalize_fx_currency(from_currency)
+        dst, dst_scale = self._normalize_fx_currency(to_currency)
+        effective_scale = subunit_scale / (dst_scale or 1.0)
+        if src == dst:
+            return None
+
+        if {src, dst} == {"EUR", "USD"}:
+            cache_key = "fx_hist:EURUSD"
+            pair_name = "EURUSD"
+            pair_candidates: list[tuple[str, bool]] = [("EURUSD=X", False)]
+            invert_on_read = src == "USD"
+        else:
+            cache_key = f"fx_hist:{src}{dst}"
+            pair_name = f"{src}{dst}"
+            pair_candidates = [(f"{src}{dst}=X", False), (f"{dst}{src}=X", True)]
+            invert_on_read = False
+
+        raw_payload: Optional[dict[str, Any]] = None
+        if not refresh:
+            cached = cache_service.get(db, cache_key)
+            if cached is not None:
+                raw_payload = cached.payload
+            else:
+                stale = cache_service.get(db, cache_key, allow_stale=True)
+                if stale is not None and stale.age_seconds <= 7 * 86400:
+                    raw_payload = stale.payload
+                    self._schedule_bg_refresh(
+                        db,
+                        cache_key,
+                        lambda bg_db, _s=src, _d=dst: self.get_fx_history(bg_db, _s, _d, refresh=True),
+                    )
+
+        if raw_payload is None:
+            lock = _get_fx_hist_lock(cache_key)
+            with lock:
+                if not refresh:
+                    cached = cache_service.get(db, cache_key)
+                    if cached is not None:
+                        raw_payload = cached.payload
+
+                if raw_payload is None:
+                    series_map: dict[str, float] = {}
+                    for yf_sym, invert_on_fetch in pair_candidates:
+                        try:
+                            tk = yf.Ticker(yf_sym)
+                            hist = tk.history(period="max", interval="1d", auto_adjust=True)
+                            if hist is None or hist.empty or "Close" not in hist.columns:
+                                continue
+                            idx_vals = hist.index.tolist()
+                            close_arr = hist["Close"].to_numpy(copy=False)
+                            cand_map: dict[str, float] = {}
+                            for i, idx in enumerate(idx_vals):
+                                if not isinstance(idx, (datetime, date, pd.Timestamp)):
+                                    continue
+                                close_val = safe_float(close_arr[i])
+                                if close_val is None or close_val <= 0:
+                                    continue
+                                rate_val = (1.0 / close_val) if invert_on_fetch else close_val
+                                cand_map[_col_to_date_str(idx)] = round(rate_val, 6)
+                            if len(cand_map) >= 2:
+                                series_map = cand_map
+                                break
+                        except Exception as exc:
+                            logger.debug("Failed fetching FX history for %s: %s", yf_sym, exc)
+
+                    if len(series_map) >= 2:
+                        series = [[d, series_map[d]] for d in sorted(series_map.keys())]
+                        series = self._compact_fx_series(series)
+                        raw_payload = {"pair": pair_name, "series": series}
+                        cache_service.set(db, cache_key, "prices", raw_payload)
+                    else:
+                        stale = cache_service.get(db, cache_key, allow_stale=True)
+                        if stale is not None:
+                            raw_payload = stale.payload
+                        else:
+                            return None
+
+        raw_series = raw_payload.get("series") if isinstance(raw_payload, dict) else None
+        if not isinstance(raw_series, list) or len(raw_series) < 2:
+            return None
+
+        dates: list[str] = []
+        rates: list[float] = []
+        for row in raw_series:
+            if not isinstance(row, (list, tuple)) or len(row) < 2:
+                continue
+            r_val = safe_float(row[1])
+            if r_val is None or r_val <= 0:
+                continue
+            conv_rate = (1.0 / r_val) if invert_on_read else r_val
+            dates.append(str(row[0]))
+            rates.append(conv_rate * effective_scale)
+
+        if len(dates) < 2:
+            return None
+        return dates, rates
 
     def _compute_eur_estimate_fields(
         self,
@@ -2268,14 +2421,33 @@ class MarketDataService:
 
         native_currency = raw_payload.get("native_currency") or "USD"
         target_currency = currency.strip().upper() if currency else native_currency
-        fx_factor = 1.0
-        if target_currency != native_currency:
-            fx_res = self.get_fx_rate(db, native_currency, target_currency)
+        src_major, subunit_scale = self._normalize_fx_currency(native_currency)
+        dst_major, dst_scale = self._normalize_fx_currency(target_currency)
+        effective_scale = subunit_scale / (dst_scale or 1.0)
+        needs_conv = (src_major != dst_major) or (abs(effective_scale - 1.0) > 1e-9)
+
+        spot_fx = 1.0
+        fx_hist: Optional[tuple[list[str], list[float]]] = None
+        if needs_conv:
+            fx_res = self.get_fx_rate(db, native_currency, target_currency, refresh=refresh)
             fx_val = safe_float(fx_res.get("rate"))
             if fx_val and fx_val > 0:
-                fx_factor = fx_val
+                spot_fx = fx_val
+                if src_major != dst_major:
+                    fx_hist = self.get_fx_history(db, native_currency, target_currency, refresh=refresh)
             else:
                 target_currency = native_currency
+                needs_conv = False
+                spot_fx = 1.0
+
+        def _fx_for_date(d_str: str) -> float:
+            if fx_hist is None:
+                return spot_fx
+            fx_dates, fx_rates = fx_hist
+            if d_str > fx_dates[-1]:
+                return spot_fx
+            b_idx = bisect_right(fx_dates, d_str) - 1
+            return fx_rates[b_idx] if b_idx >= 0 else fx_rates[0]
 
         all_points: list[dict[str, Any]] = raw_payload.get("points") or []
         all_splits: list[dict[str, Any]] = raw_payload.get("splits") or []
@@ -2312,21 +2484,80 @@ class MarketDataService:
             sliced_points = all_points
             sliced_splits = all_splits
 
-        if fx_factor != 1.0:
-            converted_points = []
-            for pt in sliced_points:
-                converted_points.append(
-                    {
-                        **pt,
-                        "open": round(pt["open"] * fx_factor, 4) if pt.get("open") is not None else None,
-                        "high": round(pt["high"] * fx_factor, 4) if pt.get("high") is not None else None,
-                        "low": round(pt["low"] * fx_factor, 4) if pt.get("low") is not None else None,
-                        "close": round(pt["close"] * fx_factor, 4),
-                        "mm50": round(pt["mm50"] * fx_factor, 4) if pt.get("mm50") is not None else None,
-                        "mm200": round(pt["mm200"] * fx_factor, 4) if pt.get("mm200") is not None else None,
-                    }
-                )
-            sliced_points = converted_points
+        if needs_conv and sliced_points:
+            if fx_hist is None:
+                converted_points = []
+                for pt in sliced_points:
+                    converted_points.append(
+                        {
+                            **pt,
+                            "open": round(pt["open"] * spot_fx, 4) if pt.get("open") is not None else None,
+                            "high": round(pt["high"] * spot_fx, 4) if pt.get("high") is not None else None,
+                            "low": round(pt["low"] * spot_fx, 4) if pt.get("low") is not None else None,
+                            "close": round(pt["close"] * spot_fx, 4),
+                            "mm50": round(pt["mm50"] * spot_fx, 4) if pt.get("mm50") is not None else None,
+                            "mm200": round(pt["mm200"] * spot_fx, 4) if pt.get("mm200") is not None else None,
+                        }
+                    )
+                sliced_points = converted_points
+            else:
+                slice_start_idx = len(all_points) - len(sliced_points)
+                if slice_start_idx < 0 or all_points[slice_start_idx]["date"] != sliced_points[0]["date"]:
+                    first_d = sliced_points[0]["date"]
+                    slice_start_idx = next(
+                        (i for i, p in enumerate(all_points) if p["date"] == first_d),
+                        0,
+                    )
+                win_start = max(0, slice_start_idx - 200)
+                win_points = all_points[win_start:]
+                win_dates: list[date] = []
+                win_rates: list[float] = []
+                win_prefix: list[float] = [0.0]
+                for p in win_points:
+                    d_str = p["date"]
+                    win_dates.append(date.fromisoformat(d_str))
+                    r_d = _fx_for_date(d_str)
+                    win_rates.append(r_d)
+                    win_prefix.append(win_prefix[-1] + float(p["close"]) * r_d)
+
+                offset = slice_start_idx - win_start
+                converted_points = []
+                for i, pt in enumerate(sliced_points):
+                    w_idx = offset + i
+                    rate_d = win_rates[w_idx]
+
+                    mm50_out: Optional[float] = None
+                    if pt.get("mm50") is not None:
+                        if w_idx >= 49 and (win_dates[w_idx] - win_dates[w_idx - 49]).days <= 100:
+                            mm50_out = round((win_prefix[w_idx + 1] - win_prefix[w_idx - 49]) / 50.0, 4)
+                        else:
+                            mm50_out = round(pt["mm50"] * rate_d, 4)
+
+                    mm200_out: Optional[float] = None
+                    if pt.get("mm200") is not None:
+                        if w_idx >= 199 and (win_dates[w_idx] - win_dates[w_idx - 199]).days <= 360:
+                            mm200_out = round((win_prefix[w_idx + 1] - win_prefix[w_idx - 199]) / 200.0, 4)
+                        else:
+                            mm200_out = round(pt["mm200"] * rate_d, 4)
+
+                    converted_points.append(
+                        {
+                            **pt,
+                            "open": round(pt["open"] * rate_d, 4) if pt.get("open") is not None else None,
+                            "high": round(pt["high"] * rate_d, 4) if pt.get("high") is not None else None,
+                            "low": round(pt["low"] * rate_d, 4) if pt.get("low") is not None else None,
+                            "close": round(pt["close"] * rate_d, 4),
+                            "mm50": mm50_out,
+                            "mm200": mm200_out,
+                        }
+                    )
+                sliced_points = converted_points
+
+        applied_fx = (
+            _fx_for_date(sliced_points[-1]["date"])
+            if (needs_conv and sliced_points)
+            else (spot_fx if needs_conv else 1.0)
+        )
 
         perf_pct: Optional[float] = None
         cagr_pct: Optional[float] = None
@@ -2368,7 +2599,7 @@ class MarketDataService:
             "period": period_norm,
             "native_currency": native_currency,
             "currency": target_currency,
-            "fx_rate_applied": safe_float(round(fx_factor, 6), 1.0),
+            "fx_rate_applied": safe_float(round(applied_fx, 6), 1.0),
             "perf_pct": safe_float(perf_pct),
             "cagr_pct": safe_float(cagr_pct),
             "max_drawdown_pct": safe_float(max_drawdown_pct),

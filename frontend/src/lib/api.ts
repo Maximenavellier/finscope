@@ -540,7 +540,7 @@ export async function savePortfolioCash(cash_eur: number): Promise<{ cash_eur: n
 
 export async function getPortfolioPerformance(
   period = "1Y",
-  benchmark = "^GSPC",
+  benchmark = "^SP500TR",
   currency = "EUR",
   mode: "real" | "backtest" = "real",
   refresh = false
@@ -820,7 +820,7 @@ export async function restorePortfolioBackup(
 
 export function peekPortfolioPerformanceCache(
   period = "1Y",
-  benchmark = "^GSPC",
+  benchmark = "^SP500TR",
   currency = "EUR",
   mode: "real" | "backtest" = "real"
 ): PortfolioPerformanceResponse | null {

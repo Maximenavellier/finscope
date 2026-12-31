@@ -306,3 +306,57 @@ def test_surprises_and_segments(client, monkeypatch):
     assert seg["margins_available"] is True
     assert len(seg["margins_annual"]) == 3
     assert len(seg["margins_quarterly"]) == 4
+
+
+def test_prices_historical_fx_conversion_reflects_currency_return(client, monkeypatch):
+    dates = pd.date_range(start="2025-12-29", periods=262, freq="B")
+    closes = np.linspace(100.0, 106.0, len(dates)).tolist()
+    fx_rates = np.linspace(1.20, 1.05, len(dates)).tolist()
+
+    eq_df = pd.DataFrame(
+        {
+            "Open": closes,
+            "High": closes,
+            "Low": closes,
+            "Close": closes,
+            "Volume": [1_000_000] * len(dates),
+            "Stock Splits": [0.0] * len(dates),
+        },
+        index=dates,
+    )
+    fx_df = pd.DataFrame({"Close": fx_rates}, index=dates)
+
+    mock_eq = SimpleNamespace(
+        info={"longName": "Test US Asset", "quoteType": "EQUITY", "currency": "USD", "currentPrice": closes[-1]},
+        fast_info=SimpleNamespace(last_price=closes[-1], previous_close=closes[-2], currency="USD"),
+        history=lambda **kwargs: eq_df,
+    )
+    mock_fx = SimpleNamespace(
+        fast_info=SimpleNamespace(last_price=fx_rates[-1]),
+        history=lambda **kwargs: fx_df,
+    )
+
+    monkeypatch.setattr(
+        "app.services.market_data.yf.Ticker",
+        lambda sym: mock_fx if sym == "EURUSD=X" else mock_eq,
+    )
+
+    res_usd = client.get("/api/stocks/AAPL/prices?period=1Y&currency=USD")
+    assert res_usd.status_code == 200
+    usd_data = res_usd.json()
+    assert usd_data["currency"] == "USD"
+    assert usd_data["perf_pct"] == pytest.approx(6.0, abs=0.05)
+
+    res_eur = client.get("/api/stocks/AAPL/prices?period=1Y&currency=EUR")
+    assert res_eur.status_code == 200
+    eur_data = res_eur.json()
+    assert eur_data["currency"] == "EUR"
+    expected_eur_perf = ((106.0 / 1.05) / (100.0 / 1.20) - 1.0) * 100.0
+    assert eur_data["perf_pct"] == pytest.approx(expected_eur_perf, abs=0.1)
+    assert eur_data["points"][0]["close"] == pytest.approx(100.0 / 1.20, abs=0.05)
+    assert eur_data["points"][-1]["close"] == pytest.approx(106.0 / 1.05, abs=0.05)
+    assert eur_data["points"][-1]["mm50"] is not None
+    assert eur_data["points"][-1]["mm200"] is not None
+    # Verify mm50 reflects EUR-converted closes (not spot-multiplied USD mm50)
+    expected_mm50_eur = float(np.mean([c / r for c, r in zip(closes[-50:], fx_rates[-50:])]))
+    assert eur_data["points"][-1]["mm50"] == pytest.approx(expected_mm50_eur, abs=0.05)

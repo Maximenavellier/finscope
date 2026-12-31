@@ -78,7 +78,7 @@ export function PortfolioClient() {
     return 8;
   });
   const [maxPerf, setMaxPerf] = useState<PortfolioPerformanceResponse | null>(() =>
-    peekPortfolioPerformanceCache("MAX", "^GSPC", displayCurrency, savedPeriodicMode)
+    peekPortfolioPerformanceCache("MAX", "^SP500TR", displayCurrency, savedPeriodicMode)
   );
   const [maxPerfLoading, setMaxPerfLoading] = useState(false);
   const [upcomingEvents, setUpcomingEvents] = useState<RadarCalendarEvent[]>(() => {
@@ -211,7 +211,7 @@ export function PortfolioClient() {
       handledMaxForceSeqRef.current = perfForceSeq;
     }
     if (!shouldForce) {
-      const cached = peekPortfolioPerformanceCache("MAX", "^GSPC", displayCurrency, periodicMode);
+      const cached = peekPortfolioPerformanceCache("MAX", "^SP500TR", displayCurrency, periodicMode);
       if (cached) {
         setMaxPerf(cached);
         setMaxPerfLoading(false);
@@ -220,7 +220,7 @@ export function PortfolioClient() {
     }
     let cancelled = false;
     setMaxPerfLoading(true);
-    getPortfolioPerformance("MAX", "^GSPC", displayCurrency, periodicMode, shouldForce)
+    getPortfolioPerformance("MAX", "^SP500TR", displayCurrency, periodicMode, shouldForce)
       .then((res) => {
         if (!cancelled) setMaxPerf(res);
       })

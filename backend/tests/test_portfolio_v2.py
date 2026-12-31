@@ -791,4 +791,78 @@ def test_portfolio_daily_1m_1y_perfs_and_1d_5d_chart_periods(client, monkeypatch
     assert len(p5d["points"]) >= 5
 
 
+def test_portfolio_performance_sp500tr_eur_includes_historical_fx(client, monkeypatch):
+    dates = pd.date_range(start="2025-12-31", periods=262, freq="B")
+    sptr_closes = np.linspace(100.0, 106.0, len(dates)).tolist()
+    fx_rates = np.linspace(1.18, 1.05, len(dates)).tolist()
+    ese_closes = [(c / r) * 1.18 for c, r in zip(sptr_closes, fx_rates)]
+
+    def _make_tk(closes: list[float], name: str, quote_type: str, currency: str):
+        df = pd.DataFrame(
+            {
+                "Open": closes,
+                "High": closes,
+                "Low": closes,
+                "Close": closes,
+                "Volume": [1_000_000] * len(dates),
+                "Stock Splits": [0.0] * len(dates),
+            },
+            index=dates,
+        )
+        return SimpleNamespace(
+            info={
+                "longName": name,
+                "quoteType": quote_type,
+                "currency": currency,
+                "currentPrice": closes[-1],
+                "previousClose": closes[-2],
+            },
+            fast_info=SimpleNamespace(last_price=closes[-1], previous_close=closes[-2], currency=currency),
+            history=lambda **kwargs: df,
+            quarterly_income_stmt=pd.DataFrame(),
+            income_stmt=pd.DataFrame(),
+            quarterly_balance_sheet=pd.DataFrame(),
+            balance_sheet=pd.DataFrame(),
+            quarterly_cashflow=pd.DataFrame(),
+            cashflow=pd.DataFrame(),
+            dividends=pd.Series(dtype=float),
+            earnings_history=None,
+            recommendations_summary=None,
+        )
+
+    tk_ese = _make_tk(ese_closes, "BNP Paribas Easy S&P 500", "ETF", "EUR")
+    tk_sptr = _make_tk(sptr_closes, "S&P 500 (TR)", "INDEX", "USD")
+    tk_fx = SimpleNamespace(
+        fast_info=SimpleNamespace(last_price=fx_rates[-1]),
+        history=lambda **kwargs: pd.DataFrame({"Close": fx_rates}, index=dates),
+    )
+
+    monkeypatch.setattr(
+        "app.services.market_data.yf.Ticker",
+        lambda sym: tk_fx if sym == "EURUSD=X" else (tk_sptr if sym == "^SP500TR" else tk_ese),
+    )
+
+    created = client.post(
+        "/api/portfolio/positions",
+        json={
+            "ticker": "ESE.PA",
+            "asset_type": "ETF",
+            "envelope": "PEA",
+            "quantity": 10.0,
+            "pru": 100.0,
+            "currency": "EUR",
+        },
+    )
+    assert created.status_code == 201
+
+    perf_res = client.get("/api/portfolio/performance?period=1Y&benchmark=%5ESP500TR&currency=EUR")
+    assert perf_res.status_code == 200
+    perf = perf_res.json()
+    expected_eur_perf = ((106.0 / 1.05) / (100.0 / 1.18) - 1.0) * 100.0
+    assert perf["benchmark"] == "^SP500TR"
+    assert perf["benchmark_name"] == "S&P 500 (TR)"
+    assert perf["benchmark_perf_pct"] == pytest.approx(expected_eur_perf, abs=0.15)
+    assert abs(perf["alpha_pts"]) < 0.2
+
+
 

@@ -23,7 +23,7 @@ const PERIODS = [
 ];
 
 const PRESET_BENCHMARKS = [
-  { ticker: "^GSPC", label: "S&P 500" },
+  { ticker: "^SP500TR", label: "S&P 500" },
   { ticker: "CW8.PA", label: "MSCI World (CW8)" },
   { ticker: "^NDX", label: "NASDAQ-100" },
 ];
@@ -41,7 +41,7 @@ const savedPerfUiState: {
   calcMode: "real" | "backtest";
 } = {
   period: "1Y",
-  benchmark: "^GSPC",
+  benchmark: "^SP500TR",
   scaleMode: "pct",
   calcMode: "real",
 };

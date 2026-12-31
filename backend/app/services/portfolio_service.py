@@ -1176,6 +1176,7 @@ class PortfolioService:
         perf_cache_key = (bid, period_norm, bench_sym, cur_norm, mode_req)
         bench_labels = {
             "^GSPC": "S&P 500",
+            "^SP500TR": "S&P 500 (TR)",
             "CW8.PA": "MSCI World (CW8)",
             "^NDX": "NASDAQ-100",
         }
