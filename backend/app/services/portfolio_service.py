@@ -51,6 +51,15 @@ from app.utils.math_utils import safe_float, sanitize_for_json, utc_now
 logger = logging.getLogger(__name__)
 
 
+def _normalize_cur_code(currency: Optional[str], default: str = "EUR") -> str:
+    raw = (currency or default).strip()
+    if not raw:
+        return default
+    if raw == "GBp":
+        return "GBp"
+    return raw.upper()
+
+
 def _to_eur(
     amount: Optional[float],
     currency: Optional[str],
@@ -60,7 +69,7 @@ def _to_eur(
     val = safe_float(amount)
     if val is None:
         return None
-    raw_cur = (currency or "EUR").strip()
+    raw_cur = _normalize_cur_code(currency, "EUR")
     cur = raw_cur.upper()
     if cur == "EUR":
         return val
@@ -74,15 +83,32 @@ def _to_eur(
     return val
 
 
-def _convert_currency(amount: float, from_cur: str, to_cur: str, eurusd: float) -> float:
-    f = (from_cur or "EUR").strip().upper()
-    t = (to_cur or "EUR").strip().upper()
-    if f == t or eurusd <= 0:
+def _convert_currency(
+    amount: float,
+    from_cur: str,
+    to_cur: str,
+    eurusd: float,
+    db: Optional[Session] = None,
+) -> float:
+    f_raw = _normalize_cur_code(from_cur, "EUR")
+    t_raw = _normalize_cur_code(to_cur, "EUR")
+    if f_raw == t_raw or eurusd <= 0:
         return amount
-    if f == "USD" and t == "EUR":
+    if f_raw == "USD" and t_raw == "EUR":
         return amount / eurusd
-    if f == "EUR" and t == "USD":
+    if f_raw == "EUR" and t_raw == "USD":
         return amount * eurusd
+    if db is not None:
+        eur_val = _to_eur(amount, f_raw, eurusd, db=db)
+        if eur_val is not None:
+            if t_raw == "EUR":
+                return eur_val
+            if t_raw == "USD":
+                return eur_val * eurusd
+            fx_out = market_data_service.get_fx_rate(db, "EUR", t_raw)
+            rate_out = safe_float(fx_out.get("rate"))
+            if rate_out and rate_out > 0:
+                return eur_val * rate_out
     return amount
 
 
@@ -363,8 +389,10 @@ def _extract_dividend_yield_pct(
     quote: dict[str, Any], live_price: Optional[float]
 ) -> Optional[float]:
     div_rate = safe_float(quote.get("dividend_rate"))
-    if div_rate is not None and div_rate > 0 and live_price is not None and live_price > 0:
-        pct = (div_rate / live_price) * 100.0
+    _, subunit_scale = market_data_service._normalize_fx_currency(quote.get("currency") or "USD")
+    price_major = (live_price * subunit_scale) if (live_price is not None and live_price > 0) else None
+    if div_rate is not None and div_rate > 0 and price_major is not None and price_major > 0:
+        pct = (div_rate / price_major) * 100.0
         if 0.0 < pct <= 25.0:
             return round(pct, 2)
     raw_y = safe_float(quote.get("dividend_yield"))
@@ -535,7 +563,13 @@ class PortfolioService:
                         "etfs_weight_pct": 0.0,
                         "top5_weight_pct": 0.0,
                     },
-                    "donuts": {"by_position": [], "by_envelope": [], "by_sector": []},
+                    "donuts": {
+                        "by_position": [],
+                        "by_envelope": [],
+                        "by_sector": [],
+                        "by_sector_lookthrough": [],
+                        "by_geography": [],
+                    },
                     "dividends": {
                         "annual_gross_eur": 0.0,
                         "annual_net_eur": 0.0,
@@ -714,6 +748,7 @@ class PortfolioService:
                     (b.get("quote") or {}).get("market_cap"),
                     (b.get("quote") or {}).get("currency"),
                     eurusd,
+                    db=db,
                 )
             ),
             min_val=1.0,
@@ -844,7 +879,7 @@ class PortfolioService:
         quote = market_data_service.get_quote_and_info(db, sym, refresh=False)
         detected_type = detect_asset_type(quote.get("asset_type"), quote.get("name"), sym)
         asset_type = data.asset_type or detected_type or "EQUITY"
-        currency = (data.currency or "EUR").strip().upper()
+        currency = _normalize_cur_code(data.currency, "EUR")
         purchase_date = (data.purchase_date or "").strip() or utc_now().strftime("%Y-%m-%d")
 
         row = PortfolioPosition(
@@ -893,7 +928,7 @@ class PortfolioService:
         if data.invested_amount is not None:
             row.invested_amount = data.invested_amount
         if data.currency is not None:
-            row.currency = data.currency.strip().upper()
+            row.currency = _normalize_cur_code(data.currency, "EUR")
         if data.purchase_date is not None:
             row.purchase_date = data.purchase_date.strip() or None
         if data.fees_eur is not None:
@@ -931,7 +966,7 @@ class PortfolioService:
         fx = market_data_service.get_eurusd_rate(db, refresh=False)
         eurusd = safe_float(fx.get("rate")) or 1.08
 
-        in_cur = (data.currency or "EUR").strip().upper()
+        in_cur = _normalize_cur_code(data.currency, "EUR")
         unit_price_in = float(data.price)
         if data.quantity is not None:
             added_qty = float(data.quantity)
@@ -945,8 +980,8 @@ class PortfolioService:
         if added_qty <= 0 or added_amount_in <= 0:
             raise ValueError("La quantité ou le montant ajouté doit être strictement positif.")
 
-        pos_cur = (pos.currency or "EUR").strip().upper()
-        unit_price_pos = _convert_currency(unit_price_in, in_cur, pos_cur, eurusd)
+        pos_cur = _normalize_cur_code(pos.currency, "EUR")
+        unit_price_pos = _convert_currency(unit_price_in, in_cur, pos_cur, eurusd, db=db)
         added_amount_pos = added_qty * unit_price_pos
 
         if pos.quantity is not None and pos.pru is not None and pos.quantity > 0:
@@ -972,8 +1007,8 @@ class PortfolioService:
         if not pos.purchase_date:
             pos.purchase_date = tx_date
 
-        price_eur = _to_eur(unit_price_in, in_cur, eurusd) or unit_price_in
-        amount_eur = _to_eur(added_amount_in, in_cur, eurusd) or added_amount_in
+        price_eur = _to_eur(unit_price_in, in_cur, eurusd, db=db) or unit_price_in
+        amount_eur = _to_eur(added_amount_in, in_cur, eurusd, db=db) or added_amount_in
         fee_eur = round(float(data.fees_eur or 0.0), 2)
         pos.fees_eur = round(float(pos.fees_eur or 0.0) + fee_eur, 2)
 
@@ -1010,8 +1045,8 @@ class PortfolioService:
         fx = market_data_service.get_eurusd_rate(db, refresh=False)
         eurusd = safe_float(fx.get("rate")) or 1.08
 
-        sell_currency = (data.sell_currency or "EUR").strip().upper()
-        sell_price_eur = _to_eur(data.sell_price, sell_currency, eurusd)
+        sell_currency = _normalize_cur_code(data.sell_currency, "EUR")
+        sell_price_eur = _to_eur(data.sell_price, sell_currency, eurusd, db=db)
         if sell_price_eur is None or sell_price_eur <= 0:
             raise ValueError("Prix de vente invalide.")
 
@@ -1030,14 +1065,14 @@ class PortfolioService:
 
         if pos.quantity is not None and pos.pru is not None and pos.quantity > 0:
             total_qty = float(pos.quantity)
-            pru_eur = _to_eur(pos.pru, pos.currency, eurusd) or float(pos.pru)
+            pru_eur = _to_eur(pos.pru, pos.currency, eurusd, db=db) or float(pos.pru)
             total_cost_eur = total_qty * pru_eur
         elif pos.invested_amount is not None and pos.pru is not None and pos.pru > 0:
             total_qty = float(pos.invested_amount) / float(pos.pru)
-            pru_eur = _to_eur(pos.pru, pos.currency, eurusd) or float(pos.pru)
-            total_cost_eur = _to_eur(pos.invested_amount, pos.currency, eurusd) or 0.0
+            pru_eur = _to_eur(pos.pru, pos.currency, eurusd, db=db) or float(pos.pru)
+            total_cost_eur = _to_eur(pos.invested_amount, pos.currency, eurusd, db=db) or 0.0
         elif pos.invested_amount is not None and pos.invested_amount > 0:
-            total_cost_eur = _to_eur(pos.invested_amount, pos.currency, eurusd) or float(
+            total_cost_eur = _to_eur(pos.invested_amount, pos.currency, eurusd, db=db) or float(
                 pos.invested_amount
             )
             total_qty = total_cost_eur / sell_price_eur
@@ -1061,7 +1096,9 @@ class PortfolioService:
                 qty_sold = min(total_qty, float(data.sell_quantity))
                 fraction = qty_sold / total_qty
             elif data.sell_amount is not None:
-                amount_eur = _to_eur(data.sell_amount, sell_currency, eurusd) or float(data.sell_amount)
+                amount_eur = _to_eur(data.sell_amount, sell_currency, eurusd, db=db) or float(
+                    data.sell_amount
+                )
                 qty_sold = min(total_qty, amount_eur / sell_price_eur)
                 fraction = qty_sold / total_qty
             else:
@@ -1412,7 +1449,7 @@ class PortfolioService:
             elif pos.invested_amount is not None and pos.pru is not None and pos.pru > 0:
                 eff_qty = float(pos.invested_amount) / float(pos.pru)
             elif pos.invested_amount is not None and pos.invested_amount > 0:
-                cost_eur = _to_eur(pos.invested_amount, pos.currency, eurusd) or float(
+                cost_eur = _to_eur(pos.invested_amount, pos.currency, eurusd, db=db) or float(
                     pos.invested_amount
                 )
                 cost_target = cost_eur * eurusd if cur_norm == "USD" else cost_eur
@@ -1447,6 +1484,7 @@ class PortfolioService:
                         "EUR",
                         cur_norm,
                         eurusd,
+                        db=db,
                     )
                     for l in pos_lots
                     if l.quantity_added > 0
@@ -1472,6 +1510,7 @@ class PortfolioService:
                             "EUR",
                             cur_norm,
                             eurusd,
+                            db=db,
                         )
                         pos_entries.append(
                             {
@@ -2145,10 +2184,7 @@ class PortfolioService:
                     ex_div_dt = date.fromisoformat(ex_div_upcoming)
                     days_div = (ex_div_dt - today_dt).days
                     if 0 <= days_div <= 365:
-                        raw_dy = safe_float(quote.get("dividend_yield"))
-                        dy_pct: Optional[float] = None
-                        if raw_dy is not None and raw_dy > 0:
-                            dy_pct = round(raw_dy if raw_dy > 0.25 else raw_dy * 100.0, 2)
+                        dy_pct = _extract_dividend_yield_pct(quote, price)
                         est_net_eur: Optional[float] = None
                         if in_port and val_eur and dy_pct:
                             gross_yr = val_eur * (dy_pct / 100.0)
@@ -2689,7 +2725,7 @@ class PortfolioService:
             if pos.envelope and pos.envelope not in envelopes:
                 envelopes.append(pos.envelope)
 
-            pos_cur = (pos.currency or "EUR").strip().upper()
+            pos_cur = _normalize_cur_code(pos.currency, "EUR")
             eff_qty: Optional[float] = None
             if pos.quantity is not None and pos.quantity > 0:
                 eff_qty = float(pos.quantity)
@@ -2723,7 +2759,7 @@ class PortfolioService:
                             init_cost_eur / init_qty if init_cost_eur > 0 else (pru_eur or None)
                         )
                         init_price_in = (
-                            _convert_currency(init_price_eur, "EUR", pos_cur, eurusd)
+                            _convert_currency(init_price_eur, "EUR", pos_cur, eurusd, db=db)
                             if init_price_eur is not None
                             else None
                         )

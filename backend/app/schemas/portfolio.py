@@ -79,7 +79,7 @@ class PortfolioSellRequest(BaseModel):
     sell_quantity: Optional[float] = Field(None, gt=0)
     sell_amount: Optional[float] = Field(None, gt=0)
     sell_price: float = Field(..., gt=0)
-    sell_currency: Literal["EUR", "USD"] = "EUR"
+    sell_currency: str = Field("EUR", min_length=1, max_length=16)
     sale_date: Optional[str] = Field(None, max_length=16)
     notes: Optional[str] = Field(None, max_length=500)
 
@@ -115,7 +115,7 @@ class PortfolioReinforceRequest(BaseModel):
     amount: Optional[float] = Field(None, gt=0)
     quantity: Optional[float] = Field(None, gt=0)
     price: float = Field(..., gt=0)
-    currency: Literal["EUR", "USD"] = "EUR"
+    currency: str = Field("EUR", min_length=1, max_length=16)
     purchase_date: Optional[str] = Field(None, max_length=16)
     fees_eur: Optional[float] = Field(None, ge=0)
     notes: Optional[str] = Field(None, max_length=500)

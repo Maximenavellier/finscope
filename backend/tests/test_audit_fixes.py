@@ -293,6 +293,23 @@ def test_search_prioritizes_primary_us_and_eu_exchanges_over_bdr(client, db_sess
     dot_tickers = [it["ticker"] for it in res_dot.json()["results"]]
     assert dot_tickers.index("NKE") < dot_tickers.index("NKE.DE") < dot_tickers.index("NKE.MX")
 
+    # Searching LVMH filters out US OTC Pink Sheets (LVMHF/LVMUY) in favor of primary Euronext Paris MC.PA
+    class FakeLvmhSearch:
+        def __init__(self, q, max_results=20):
+            self.quotes = [
+                {"symbol": "LVMHF", "quoteType": "EQUITY", "shortname": "LVMH OTC", "exchange": "PNK"},
+                {"symbol": "LVMUY", "quoteType": "EQUITY", "shortname": "LVMH ADR", "exchange": "PNK"},
+                {"symbol": "MC.PA", "quoteType": "EQUITY", "shortname": "LVMH Moet Hennessy", "exchange": "PAR"},
+            ]
+
+    monkeypatch.setattr("app.services.market_data.yf.Search", FakeLvmhSearch)
+    res_lvmh = client.get("/api/search?q=LVMH&limit=10")
+    assert res_lvmh.status_code == 200
+    lvmh_tickers = [it["ticker"] for it in res_lvmh.json()["results"]]
+    assert lvmh_tickers[0] == "MC.PA"
+    assert "LVMHF" not in lvmh_tickers
+    assert "LVMUY" not in lvmh_tickers
+
 
 def test_dividend_yield_fixes_yfinance_100x_bug_and_gbp_pence():
     from app.services.market_data import MarketDataService
@@ -430,6 +447,175 @@ def test_portfolio_performance_invariant_to_benchmark_holidays(client, db_sessio
     d1, d2 = r1.json(), r2.json()
     assert d1["portfolio_perf_pct"] == d2["portfolio_perf_pct"] == 12.0
     assert [p["date"] for p in d1["points"]] == [p["date"] for p in d2["points"]]
+
+
+def test_multicurrency_portfolio_reinforce_sell_mcap_and_empty_donuts(client, db_session, monkeypatch):
+    import pytest
+
+    # Empty portfolio returns all 5 donut keys consistently
+    empty = client.get("/api/portfolio").json()
+    assert set(empty["donuts"].keys()) == {
+        "by_position",
+        "by_envelope",
+        "by_sector",
+        "by_sector_lookthrough",
+        "by_geography",
+    }
+
+    # Mock DKK stock (Novo Nordisk): 1 DKK = 0.134 EUR (1 EUR = 7.462686 DKK)
+    dkk_to_eur = 0.134
+    eur_to_dkk = 1.0 / dkk_to_eur
+
+    def fake_fx_rate(db, from_cur, to_cur="EUR", refresh=False):
+        if from_cur == "DKK" and to_cur == "EUR":
+            return {"pair": "DKKEUR", "rate": dkk_to_eur, "fallback": False}
+        if from_cur == "EUR" and to_cur == "DKK":
+            return {"pair": "EURDKK", "rate": eur_to_dkk, "fallback": False}
+        return {"pair": f"{from_cur}{to_cur}", "rate": 1.0, "fallback": False}
+
+    monkeypatch.setattr(market_data_service, "get_fx_rate", fake_fx_rate)
+    monkeypatch.setattr(
+        market_data_service,
+        "get_eurusd_rate",
+        lambda db, refresh=False: {"rate": 1.10},
+    )
+
+    dts = pd.date_range("2026-05-01", periods=5, freq="B")
+    hist_df = pd.DataFrame(
+        {
+            "Open": [500.0] * 5,
+            "High": [500.0] * 5,
+            "Low": [500.0] * 5,
+            "Close": [500.0] * 5,
+            "Volume": [100_000] * 5,
+            "Stock Splits": [0.0] * 5,
+        },
+        index=dts,
+    )
+    novo_tk = SimpleNamespace(
+        info={
+            "longName": "Novo Nordisk A/S",
+            "quoteType": "EQUITY",
+            "currency": "DKK",
+            "country": "Denmark",
+            "sector": "Healthcare",
+            "currentPrice": 500.0,
+            "previousClose": 495.0,
+            "marketCap": 2_000_000_000_000.0,  # 2,000B DKK => 268B EUR
+        },
+        fast_info=SimpleNamespace(
+            last_price=500.0,
+            previous_close=495.0,
+            market_cap=2_000_000_000_000.0,
+            currency="DKK",
+        ),
+        history=lambda **kw: hist_df,
+        financials=pd.DataFrame(),
+        balance_sheet=pd.DataFrame(),
+        cashflow=pd.DataFrame(),
+        quarterly_financials=pd.DataFrame(),
+        quarterly_balance_sheet=pd.DataFrame(),
+        quarterly_cashflow=pd.DataFrame(),
+        dividends=pd.Series(dtype=float),
+        earnings_history=None,
+        recommendations_summary=None,
+    )
+    monkeypatch.setattr("app.services.market_data.yf.Ticker", lambda sym: novo_tk)
+
+    # Buy 10 shares @ 400 DKK (cost = 4000 DKK = 536 EUR)
+    created = client.post(
+        "/api/portfolio/positions",
+        json={
+            "ticker": "NOVO-B.CO",
+            "envelope": "PEA",
+            "quantity": 10.0,
+            "pru": 400.0,
+            "currency": "DKK",
+            "purchase_date": "2026-05-01",
+        },
+    )
+    assert created.status_code == 201
+    pos_id = created.json()["id"]
+    assert created.json()["cost_basis_eur"] == pytest.approx(10.0 * 400.0 * dkk_to_eur, abs=0.05)
+
+    # Dashboard avg_market_cap_eur must convert DKK market cap to EUR (268B EUR, not 2000B!)
+    dash = client.get("/api/portfolio").json()
+    assert dash["stats"]["avg_market_cap_eur"] == pytest.approx(2_000_000_000_000.0 * dkk_to_eur, rel=1e-3)
+
+    # Reinforce in EUR (+134 EUR = +1000 DKK @ 500 DKK/share = +2 shares => 12 shares, PRU = 5000/12 = 416.6667 DKK)
+    reinf = client.post(
+        f"/api/portfolio/positions/{pos_id}/reinforce",
+        json={
+            "quantity": 2.0,
+            "price": 500.0 * dkk_to_eur,  # 67.0 EUR/share
+            "currency": "EUR",
+            "purchase_date": "2026-05-04",
+        },
+    )
+    assert reinf.status_code == 200
+    assert reinf.json()["quantity"] == pytest.approx(12.0)
+    assert reinf.json()["pru"] == pytest.approx(5000.0 / 12.0, abs=0.01)
+    assert reinf.json()["cost_basis_eur"] == pytest.approx(5000.0 * dkk_to_eur, abs=0.05)
+
+    # Sell 6 shares (50%) at 500 DKK => proceeds = 3000 * 0.134 = 402 EUR, cost sold = 2500 * 0.134 = 335 EUR, PnL = +67 EUR
+    sold = client.post(
+        f"/api/portfolio/positions/{pos_id}/sell",
+        json={
+            "mode": "partial",
+            "sell_quantity": 6.0,
+            "sell_price": 500.0,
+            "sell_currency": "DKK",
+            "sale_date": "2026-05-05",
+        },
+    )
+    assert sold.status_code == 200
+    sale_obj = sold.json()["sale"]
+    assert sale_obj["proceeds_eur"] == pytest.approx(3000.0 * dkk_to_eur, abs=0.05)
+    assert sale_obj["cost_basis_eur"] == pytest.approx(2500.0 * dkk_to_eur, abs=0.05)
+    assert sale_obj["realized_pnl_eur"] == pytest.approx(500.0 * dkk_to_eur, abs=0.05)
+
+
+def test_cache_service_purge_expired_removes_only_rows_beyond_grace(db_session):
+    from datetime import timedelta
+    from app.db.models import MarketCache
+    from app.services.cache_service import CacheService
+    from app.utils.math_utils import utc_now
+
+    svc = CacheService()
+    now = utc_now()
+    db_session.add_all(
+        [
+            MarketCache(
+                cache_key="prices:FRESH:MAX",
+                category="prices",
+                payload={"ok": 1},
+                updated_at=now,
+                expires_at=now + timedelta(hours=12),
+            ),
+            MarketCache(
+                cache_key="prices:STALE_RECENT:MAX",
+                category="prices",
+                payload={"ok": 2},
+                updated_at=now - timedelta(days=4),
+                expires_at=now - timedelta(days=3),
+            ),
+            MarketCache(
+                cache_key="prices:ANCIENT:MAX",
+                category="prices",
+                payload={"ok": 3},
+                updated_at=now - timedelta(days=30),
+                expires_at=now - timedelta(days=20),
+            ),
+        ]
+    )
+    db_session.commit()
+
+    deleted = svc.purge_expired(db_session, grace_seconds=14 * 86400)
+    assert deleted == 1
+    assert db_session.get(MarketCache, "prices:FRESH:MAX") is not None
+    assert db_session.get(MarketCache, "prices:STALE_RECENT:MAX") is not None
+    assert db_session.get(MarketCache, "prices:ANCIENT:MAX") is None
+
 
 
 

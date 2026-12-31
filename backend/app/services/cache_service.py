@@ -1,4 +1,5 @@
 import threading
+import time
 import weakref
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -64,6 +65,8 @@ class CacheService:
     MAX_L1_ENTRIES = 128
     MAX_L1_BYTES = 12 * 1024 * 1024
     MAX_L1_ENTRY_BYTES = 2 * 1024 * 1024
+    PURGE_INTERVAL_SECONDS = 3600
+    STALE_GRACE_SECONDS = 14 * 86400
     QUOTE_CATEGORIES = {"quote", "fx"}
     LONG_LIVED_CATEGORIES = {"fundamentals", "segments", "surprises"}
     FUNDAMENTAL_CATEGORIES = {
@@ -80,6 +83,7 @@ class CacheService:
         self._l1_lock = threading.RLock()
         self._l1: OrderedDict[tuple[int, str], tuple[Any, datetime, datetime, int]] = OrderedDict()
         self._l1_bytes = 0
+        self._last_purge_mono = 0.0
         _active_cache_services.add(self)
 
     @staticmethod
@@ -203,7 +207,46 @@ class CacheService:
             self._write_cache_row(db, key, category, sanitized, now, expires_at)
 
         self._put_l1(self._bind_id(db), key, sanitized, now, expires_at)
+        now_mono = time.monotonic()
+        if now_mono - self._last_purge_mono >= self.PURGE_INTERVAL_SECONDS:
+            self._last_purge_mono = now_mono
+            try:
+                self.purge_expired(db, grace_seconds=self.STALE_GRACE_SECONDS)
+            except Exception:
+                pass
         return now
+
+    def purge_expired(self, db: Session, grace_seconds: int = STALE_GRACE_SECONDS) -> int:
+        """Delete L2 cache rows expired beyond the stale-while-revalidate grace window."""
+        cutoff = utc_now() - timedelta(seconds=max(0, int(grace_seconds)))
+        if _is_sqlite_session(db):
+            with _sqlite_write_lock:
+                count = (
+                    db.query(MarketCache)
+                    .filter(MarketCache.expires_at < cutoff)
+                    .delete(synchronize_session=False)
+                )
+                db.commit()
+        else:
+            count = (
+                db.query(MarketCache)
+                .filter(MarketCache.expires_at < cutoff)
+                .delete(synchronize_session=False)
+            )
+            db.commit()
+
+        deleted = int(count or 0)
+        if deleted > 0:
+            bind_id = self._bind_id(db)
+            with self._l1_lock:
+                expired_keys = [
+                    k for k, v in list(self._l1.items()) if k[0] == bind_id and v[2] < cutoff
+                ]
+                for k in expired_keys:
+                    prev = self._l1.pop(k, None)
+                    if prev is not None:
+                        self._l1_bytes = max(0, self._l1_bytes - prev[3])
+        return deleted
 
     @staticmethod
     def _write_cache_row(

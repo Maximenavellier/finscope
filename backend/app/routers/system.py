@@ -52,11 +52,13 @@ def _probe_providers() -> list[dict[str, Any]]:
             }
         )
 
-    # 2. SEC EDGAR
+    # 2. SEC EDGAR (lightweight ~12 KB XBRL concept probe instead of 13.5 MB ticker index)
     try:
         with httpx.Client(timeout=5.0, headers=SEC_HEADERS) as client:
-            r = client.get("https://www.sec.gov/files/company_tickers.json")
-            if r.status_code == 200:
+            r = client.get(
+                "https://data.sec.gov/api/xbrl/companyconcept/CIK0000320193/dei/EntityCommonStockSharesOutstanding.json"
+            )
+            if r.status_code in {200, 206}:
                 providers.append(
                     {
                         "id": "sec_edgar",

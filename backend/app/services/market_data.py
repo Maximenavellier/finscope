@@ -1026,13 +1026,23 @@ class MarketDataService:
         ".HA", ".SG", ".DU", ".MU", ".HM", ".BE", ".F",
         ".RO", ".WA", ".BK", ".BO", ".VI", ".CL",
     )
+    _OTC_EXCHANGES: tuple[str, ...] = ("PNK", "OTC", "OQX", "OQB", "GREY", "PINK")
 
     @classmethod
     def _search_exchange_tier(cls, ticker: str, exchange: Optional[str]) -> int:
-        """0 = primary US, 1 = primary EU, 2 = other regular, 3 = secondary/BDR (.SA/.MX/.BA/.SN/etc.)."""
+        """0 = primary US, 1 = primary EU, 2 = other regular, 3 = secondary/BDR/OTC."""
         sym = (ticker or "").upper()
         exch = (exchange or "").upper()
         if any(sym.endswith(suf) for suf in cls._SECONDARY_BDR_SUFFIXES):
+            return 3
+        if exch in cls._OTC_EXCHANGES or "OTC" in exch or "PINK" in exch:
+            return 3
+        if (
+            "." not in sym
+            and len(sym) == 5
+            and sym.endswith(("F", "Y"))
+            and exch not in cls._PRIMARY_US_EXCHANGES
+        ):
             return 3
         if "." not in sym or exch in cls._PRIMARY_US_EXCHANGES:
             return 0
@@ -1182,7 +1192,10 @@ class MarketDataService:
 
         if not allow_secondary:
             primary_only = [
-                it for it in results if self._search_exchange_tier(it["ticker"], it.get("exchange")) < 3
+                it
+                for it in results
+                if self._search_exchange_tier(it["ticker"], it.get("exchange")) < 3
+                or it["ticker"].upper() == q_upper
             ]
             if primary_only:
                 results = primary_only
@@ -2369,14 +2382,17 @@ class MarketDataService:
                     if close_val is None or close_val <= 0:
                         continue
                     date_str = _col_to_date_str(idx)
+                    open_val = safe_float(open_arr[i])
+                    high_val = safe_float(high_arr[i])
+                    low_val = safe_float(low_arr[i])
                     mm50_val = safe_float(mm50_arr[i])
                     mm200_val = safe_float(mm200_arr[i])
                     points.append(
                         {
                             "date": date_str,
-                            "open": safe_float(open_arr[i]),
-                            "high": safe_float(high_arr[i]),
-                            "low": safe_float(low_arr[i]),
+                            "open": round(open_val, 4) if open_val is not None else None,
+                            "high": round(high_val, 4) if high_val is not None else None,
+                            "low": round(low_val, 4) if low_val is not None else None,
                             "close": round(close_val, 4),
                             "volume": safe_int(vol_arr[i]),
                             "mm50": round(mm50_val, 4) if mm50_val is not None else None,

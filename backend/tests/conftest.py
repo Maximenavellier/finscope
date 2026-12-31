@@ -51,3 +51,7 @@ def isolate_external_apis(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.services.market_data.fetch_sec_financials", lambda *args, **kwargs: None)
     monkeypatch.setattr("app.services.market_data.MarketDataService._fmp_get", lambda self, *args, **kwargs: None)
     monkeypatch.setattr("app.services.market_data.MarketDataService._finnhub_get", lambda self, *args, **kwargs: None)
+    monkeypatch.setattr(
+        "app.services.market_data.yf.Search",
+        lambda *args, **kwargs: type("_EmptySearch", (), {"quotes": []})(),
+    )
